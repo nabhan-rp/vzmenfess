@@ -6,13 +6,30 @@ export type InteractionMode =
   | 'user_to_anon'
   | 'user_to_user';
 
-export type TriggerTag =
+export type DefaultTriggerTag =
   | 'fess!'
   | 'tanya!'
   | 'curhat!'
   | 'apresiasi!'
   | 'kampus!'
   | 'karya!';
+
+export type TriggerTag = string;
+
+export type TriggerBangPosition = 'prefix' | 'suffix';
+export type TriggerUsageScope = 'private' | 'shared' | 'public';
+export type PostAudienceScope = 'everyone' | 'trigger_circle' | 'specific_users' | 'owner_only';
+
+export interface CustomTrigger {
+  canonicalWord: string;
+  bangPosition: TriggerBangPosition;
+  displayTag: string;
+  ownerHandle: string;
+  usageScope: TriggerUsageScope;
+  sharedHandles: string[];
+  createdAt: string;
+  updatedAt?: string;
+}
 
 export interface MenfessReply {
   id: string;
@@ -38,6 +55,10 @@ export interface MenfessPost {
   likesCount: number;
   createdAt: string;
   replies: MenfessReply[];
+  audienceScope?: PostAudienceScope;
+  audienceHandles?: string[];
+  authorSsoHandle?: string | null;
+  isOwnPost?: boolean;
 }
 
 export interface QaMessage {

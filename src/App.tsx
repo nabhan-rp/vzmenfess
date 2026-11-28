@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { ChatRoomsView } from './components/ChatRoomsView';
+import { CustomTriggerModal } from './components/CustomTriggerModal';
 import { LegalPage } from './components/LegalPage';
 import { MenfessBoardTimeline } from './components/MenfessBoardTimeline';
 import { MenfessFooter } from './components/MenfessFooter';
@@ -32,11 +33,13 @@ import {
   setQaMessageVisibility,
   subscribeSyncEvents,
 } from './lib/menfessStore';
+import { loadCustomTriggers } from './lib/customTriggerStore';
 import { loadMyPrivateLinks } from './lib/privateLinkStore';
 import type {
   AbusePrefill,
   ChatMessage,
   ChatRoom,
+  CustomTrigger,
   MenfessPost,
   PrivateLink,
   QaMessage,
@@ -63,15 +66,23 @@ export default function App() {
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [privateLinks, setPrivateLinks] = useState<PrivateLink[]>([]);
+  const [customTriggers, setCustomTriggers] = useState<CustomTrigger[]>([]);
 
   const [ssoModalOpen, setSsoModalOpen] = useState(false);
+  const [triggerModalOpen, setTriggerModalOpen] = useState(false);
+  const [pickedTriggerSignal, setPickedTriggerSignal] = useState<{
+    tag: string;
+    seq: number;
+  } | null>(null);
   const [cardDraft, setCardDraft] = useState<VisualCardDraft | null>(null);
   const [abusePrefill, setAbusePrefill] = useState<AbusePrefill | null>(null);
 
+  const viewerHandle = account.isAuthenticated ? account.username : null;
+
   const refreshPosts = useCallback(async () => {
-    const res = await loadMenfessPosts();
+    const res = await loadMenfessPosts(viewerHandle);
     setPosts(res.posts);
-  }, []);
+  }, [viewerHandle]);
 
   const refreshQa = useCallback(async () => {
     const res = await loadQaMessages();
@@ -85,9 +96,14 @@ export default function App() {
   }, []);
 
   const refreshPrivateLinks = useCallback(async () => {
-    const res = await loadMyPrivateLinks(account.isAuthenticated ? account.username : null);
+    const res = await loadMyPrivateLinks(viewerHandle);
     setPrivateLinks(res.links);
-  }, [account.isAuthenticated, account.username]);
+  }, [viewerHandle]);
+
+  const refreshCustomTriggers = useCallback(async () => {
+    const res = await loadCustomTriggers(viewerHandle);
+    setCustomTriggers(res.triggers);
+  }, [viewerHandle]);
 
   // Initial load + BroadcastChannel cross-tab real-time sync
   useEffect(() => {
@@ -95,12 +111,17 @@ export default function App() {
     void refreshQa();
     void refreshRooms();
     void refreshPrivateLinks();
+    void refreshCustomTriggers();
 
     const unsubscribe = subscribeSyncEvents((topic) => {
       if (topic === 'posts') void refreshPosts();
       if (topic === 'qa') void refreshQa();
       if (topic === 'rooms') void refreshRooms();
       if (topic === 'private_links') void refreshPrivateLinks();
+      if (topic === 'triggers') {
+        void refreshCustomTriggers();
+        void refreshPosts();
+      }
     });
 
     // Check due scheduled drops every 30s
@@ -113,7 +134,7 @@ export default function App() {
       unsubscribe();
       window.clearInterval(scheduleTimer);
     };
-  }, [refreshPosts, refreshQa, refreshRooms, refreshPrivateLinks]);
+  }, [refreshPosts, refreshQa, refreshRooms, refreshPrivateLinks, refreshCustomTriggers]);
 
   // Lightweight polling when inside Chat Rooms (syncs remote Cloudflare D1 messages)
   useEffect(() => {
@@ -203,8 +224,14 @@ export default function App() {
             lang={lang}
             posts={posts}
             account={account}
+            customTriggers={customTriggers}
+            pickedTriggerSignal={pickedTriggerSignal}
+            onOpenTriggerManager={() => setTriggerModalOpen(true)}
             onCreatePost={async (input) => {
-              await createMenfessPost(input);
+              await createMenfessPost({
+                ...input,
+                actorHandle: viewerHandle,
+              });
               await refreshPosts();
             }}
             onPublishScheduledNow={async (postId) => {
@@ -249,6 +276,9 @@ export default function App() {
             routePrefix={route.privatePrefix}
             account={account}
             anonAlias={anonAlias}
+            customTriggers={customTriggers}
+            pickedTriggerSignal={pickedTriggerSignal}
+            onOpenTriggerManager={() => setTriggerModalOpen(true)}
             onChangeAnonAlias={setAnonAlias}
             onRerollAlias={rerollAnonAlias}
             onNavigate={navigate}
@@ -342,6 +372,22 @@ export default function App() {
         onSignIn={signIn}
         onSignOut={signOut}
         onOpenMyInbox={(handle) => navigate(`/@${handle}`)}
+      />
+
+      <CustomTriggerModal
+        open={triggerModalOpen}
+        lang={lang}
+        account={account}
+        triggers={customTriggers}
+        onClose={() => setTriggerModalOpen(false)}
+        onOpenSsoModal={() => setSsoModalOpen(true)}
+        onSelectTrigger={(displayTag) =>
+          setPickedTriggerSignal((prev) => ({ tag: displayTag, seq: (prev?.seq || 0) + 1 }))
+        }
+        onRefreshTriggers={async () => {
+          await refreshCustomTriggers();
+          await refreshPosts();
+        }}
       />
     </div>
   );

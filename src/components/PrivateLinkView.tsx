@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Flag,
+  Globe,
   Heart,
   Image as ImageIcon,
   KeyRound,
@@ -18,15 +19,18 @@ import {
   Lock,
   MessageSquareReply,
   Palette,
+  Plus,
   Search,
   Send,
   Settings,
   ShieldCheck,
   Trash2,
   Unlock,
+  Users,
   X,
 } from 'lucide-react';
 import { TRIGGER_TAGS } from '../data/menfessI18n';
+import { stripTriggerBangs } from '../lib/customTriggerStore';
 import {
   evaluateModeration,
   isValidHttpUrl,
@@ -53,6 +57,7 @@ import {
   buildPrivateUrl,
   type AbusePrefill,
   type ChatReplyQuote,
+  type CustomTrigger,
   type Language,
   type PrivateExpiryPreset,
   type PrivateLink,
@@ -71,6 +76,9 @@ interface PrivateLinkViewProps {
   routePrefix: PrivatePrefix | null;
   account: VzSsoAccount;
   anonAlias: string;
+  customTriggers: CustomTrigger[];
+  pickedTriggerSignal?: { tag: string; seq: number } | null;
+  onOpenTriggerManager: () => void;
   onChangeAnonAlias: (alias: string) => void;
   onRerollAlias: () => void;
   onNavigate: (to: string) => void;
@@ -88,6 +96,9 @@ export function PrivateLinkView({
   routePrefix,
   account,
   anonAlias,
+  customTriggers,
+  pickedTriggerSignal,
+  onOpenTriggerManager,
   onChangeAnonAlias,
   onRerollAlias,
   onNavigate,
@@ -223,6 +234,13 @@ export function PrivateLinkView({
         : null
     );
   }, [body, lang]);
+
+  // Sync custom trigger picked from CustomTriggerModal (kept strictly above early returns)
+  useEffect(() => {
+    if (pickedTriggerSignal?.tag) {
+      setTriggerTag(pickedTriggerSignal.tag);
+    }
+  }, [pickedTriggerSignal]);
 
   // Derived item lists per module (must stay above all conditional early returns)
   const rootMenfessItems = useMemo(
@@ -1007,6 +1025,37 @@ export function PrivateLinkView({
                       {tag}
                     </button>
                   ))}
+
+                  {customTriggers.map((ct) => {
+                    const active =
+                      stripTriggerBangs(triggerTag) === ct.canonicalWord.toLowerCase();
+                    return (
+                      <button
+                        key={ct.canonicalWord}
+                        type="button"
+                        onClick={() => setTriggerTag(ct.displayTag)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'border-blue-600 dark:border-blue-500 bg-blue-600 dark:bg-blue-500 text-white font-semibold'
+                            : 'border-blue-200/80 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300'
+                        }`}
+                      >
+                        {ct.usageScope === 'private' && <Lock className="w-3 h-3 shrink-0" />}
+                        {ct.usageScope === 'shared' && <Users className="w-3 h-3 shrink-0" />}
+                        {ct.usageScope === 'public' && <Globe className="w-3 h-3 shrink-0" />}
+                        <span>{ct.displayTag}</span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={onOpenTriggerManager}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-dashed border-slate-300 dark:border-[#323A4B] text-slate-600 dark:text-slate-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{lang === 'id' ? 'Kelola !kata' : 'Custom !word'}</span>
+                  </button>
                 </div>
               )}
 

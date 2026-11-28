@@ -178,3 +178,226 @@ export function constantTimeEqual(
   return diff === 0;
 }
 
+export const DEFAULT_TRIGGER_WORDS = new Set([
+  'fess',
+  'tanya',
+  'curhat',
+  'apresiasi',
+  'kampus',
+  'karya',
+]);
+
+export const RESERVED_SYSTEM_TRIGGER_WORDS = new Set([
+  'admin',
+  'system',
+  'moderasi',
+  'moderator',
+  'official',
+  'support',
+  'abuse',
+  'legal',
+  'privacy',
+  'terms',
+  'api',
+  'sso',
+]);
+
+export const ALLOWED_TRIGGER_SCOPES = new Set(['private', 'shared', 'public']);
+
+export const ALLOWED_POST_AUDIENCES = new Set([
+  'everyone',
+  'trigger_circle',
+  'specific_users',
+  'owner_only',
+]);
+
+export function stripTriggerBangs(raw: string): string {
+  return raw.trim().replace(/^!+|!+$/g, '').toLowerCase();
+}
+
+export function normalizeTriggerWord(raw: unknown): {
+  canonicalWord: string;
+  inferredPosition: 'prefix' | 'suffix' | null;
+} | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+
+  let inferredPosition: 'prefix' | 'suffix' | null = null;
+  if (trimmed.startsWith('!') && !trimmed.endsWith('!')) {
+    inferredPosition = 'prefix';
+  } else if (trimmed.endsWith('!') && !trimmed.startsWith('!')) {
+    inferredPosition = 'suffix';
+  }
+
+  const stripped = trimmed.replace(/^!+|!+$/g, '');
+  if (stripped.length < 3 || stripped.length > 63) return null;
+  if (!/^[a-z0-9_-]{3,63}$/.test(stripped)) return null;
+  if (!/[a-z0-9]/.test(stripped)) return null;
+
+  return {
+    canonicalWord: stripped,
+    inferredPosition,
+  };
+}
+
+export function formatTriggerDisplay(
+  canonicalWord: string,
+  bangPosition: 'prefix' | 'suffix'
+): string {
+  return bangPosition === 'prefix' ? `!${canonicalWord}` : `${canonicalWord}!`;
+}
+
+export function sanitizeHandleList(raw: unknown, excludeHandle?: string | null): string[] {
+  const excluded = excludeHandle ? excludeHandle.toLowerCase() : null;
+  const tokens: unknown[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item === 'string') {
+        tokens.push(...item.split(/[\s,;]+/));
+      }
+    }
+  } else if (typeof raw === 'string') {
+    tokens.push(...raw.split(/[\s,;]+/));
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of tokens) {
+    const clean = sanitizeHandle(part);
+    if (!clean || clean === excluded || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+export function safeParseHandleJson(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return sanitizeHandleList(parsed);
+  } catch {
+    return [];
+  }
+}
+
+export function canUseCustomTrigger(
+  trigger: {
+    ownerHandle: string;
+    usageScope: string;
+    sharedHandles: string[];
+  },
+  actorHandle: string | null
+): boolean {
+  if (trigger.usageScope === 'public') return true;
+  if (!actorHandle) return false;
+  const actor = actorHandle.toLowerCase();
+  if (trigger.ownerHandle.toLowerCase() === actor) return true;
+  if (trigger.usageScope === 'shared') {
+    return trigger.sharedHandles.some((h) => h.toLowerCase() === actor);
+  }
+  return false;
+}
+
+export interface CustomTriggerRow {
+  canonical_word: string;
+  bang_position: 'prefix' | 'suffix';
+  display_tag: string;
+  owner_handle: string;
+  usage_scope: 'private' | 'shared' | 'public';
+  shared_handles_json: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export async function resolveAuthorizedTrigger(
+  env: CloudflareEnv,
+  rawTriggerTag: unknown,
+  actorHandle: string | null
+): Promise<{
+  allowed: boolean;
+  displayTag: string;
+  canonicalWord: string;
+  isDefault: boolean;
+  triggerRow?: CustomTriggerRow;
+  reason?: string;
+}> {
+  if (typeof rawTriggerTag !== 'string' || !rawTriggerTag.trim()) {
+    return {
+      allowed: true,
+      displayTag: 'fess!',
+      canonicalWord: 'fess',
+      isDefault: true,
+    };
+  }
+
+  const trimmed = rawTriggerTag.trim().toLowerCase();
+  if (ALLOWED_TRIGGERS.has(trimmed)) {
+    return {
+      allowed: true,
+      displayTag: trimmed,
+      canonicalWord: stripTriggerBangs(trimmed),
+      isDefault: true,
+    };
+  }
+
+  const canonical = stripTriggerBangs(trimmed);
+  if (!canonical || canonical.length < 3 || canonical.length > 63 || !env.DB) {
+    return {
+      allowed: false,
+      displayTag: 'fess!',
+      canonicalWord: 'fess',
+      isDefault: true,
+      reason: 'TRIGGER_NOT_FOUND',
+    };
+  }
+
+  try {
+    const row = await env.DB.prepare(
+      `SELECT canonical_word, bang_position, display_tag, owner_handle, usage_scope, shared_handles_json, created_at
+       FROM custom_triggers
+       WHERE canonical_word = ?
+       LIMIT 1`
+    )
+      .bind(canonical)
+      .first<CustomTriggerRow>();
+
+    if (!row) {
+      return {
+        allowed: false,
+        displayTag: 'fess!',
+        canonicalWord: canonical,
+        isDefault: false,
+        reason: 'TRIGGER_NOT_FOUND',
+      };
+    }
+
+    const sharedHandles = safeParseHandleJson(row.shared_handles_json);
+    const allowed = canUseCustomTrigger(
+      {
+        ownerHandle: row.owner_handle,
+        usageScope: row.usage_scope,
+        sharedHandles,
+      },
+      actorHandle
+    );
+
+    return {
+      allowed,
+      displayTag: row.display_tag || formatTriggerDisplay(row.canonical_word, row.bang_position),
+      canonicalWord: row.canonical_word,
+      isDefault: false,
+      triggerRow: row,
+      reason: allowed ? undefined : 'TRIGGER_FORBIDDEN',
+    };
+  } catch {
+    return {
+      allowed: false,
+      displayTag: 'fess!',
+      canonicalWord: canonical,
+      isDefault: false,
+      reason: 'TRIGGER_TABLE_UNAVAILABLE',
+    };
+  }
+}

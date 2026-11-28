@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS menfess_posts (
   status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'scheduled', 'hidden')),
   scheduled_at TEXT DEFAULT NULL,
   likes_count INTEGER NOT NULL DEFAULT 0,
+  audience_scope TEXT NOT NULL DEFAULT 'everyone' CHECK (audience_scope IN ('everyone', 'trigger_circle', 'specific_users', 'owner_only')),
+  audience_handles_json TEXT NOT NULL DEFAULT '[]',
+  author_sso_handle TEXT DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -144,3 +147,26 @@ CREATE TABLE IF NOT EXISTS private_link_items (
 CREATE INDEX IF NOT EXISTS idx_private_link_items_slug_created
   ON private_link_items (link_slug, created_at DESC);
 
+-- Reserved Custom Trigger Words (!word or word!) owned by VZ SSO users
+-- Uniqueness is enforced strictly on canonical_word (3-63 chars), regardless of cosmetic ! prefix/suffix.
+CREATE TABLE IF NOT EXISTS custom_triggers (
+  canonical_word TEXT PRIMARY KEY,
+  bang_position TEXT NOT NULL DEFAULT 'suffix' CHECK (bang_position IN ('prefix', 'suffix')),
+  display_tag TEXT NOT NULL,
+  owner_handle TEXT NOT NULL,
+  usage_scope TEXT NOT NULL DEFAULT 'private' CHECK (usage_scope IN ('private', 'shared', 'public')),
+  shared_handles_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_custom_triggers_owner
+  ON custom_triggers (owner_handle, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_custom_triggers_scope
+  ON custom_triggers (usage_scope, created_at DESC);
+
+-- Migration helper for existing live D1 databases (run once if menfess_posts already existed):
+-- ALTER TABLE menfess_posts ADD COLUMN audience_scope TEXT NOT NULL DEFAULT 'everyone';
+-- ALTER TABLE menfess_posts ADD COLUMN audience_handles_json TEXT NOT NULL DEFAULT '[]';
+-- ALTER TABLE menfess_posts ADD COLUMN author_sso_handle TEXT DEFAULT NULL;

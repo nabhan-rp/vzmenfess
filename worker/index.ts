@@ -2,6 +2,7 @@ import * as inboxApi from '../functions/api/inbox';
 import * as menfessApi from '../functions/api/menfess';
 import * as privateLinksApi from '../functions/api/private-links';
 import * as roomsApi from '../functions/api/rooms';
+import * as triggersApi from '../functions/api/triggers';
 import type { CloudflareEnv, PagesContext, PagesFunction } from '../functions/types';
 
 type RouteHandlers = Partial<
@@ -28,6 +29,12 @@ const API_ROUTES: Record<string, RouteHandlers> = {
     POST: privateLinksApi.onRequestPost,
     PATCH: privateLinksApi.onRequestPatch,
     DELETE: privateLinksApi.onRequestDelete,
+  },
+  '/api/triggers': {
+    GET: triggersApi.onRequestGet,
+    POST: triggersApi.onRequestPost,
+    PATCH: triggersApi.onRequestPatch,
+    DELETE: triggersApi.onRequestDelete,
   },
 };
 

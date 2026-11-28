@@ -2,7 +2,6 @@ import type { PagesFunction } from '../types';
 import {
   ALLOWED_PRIVATE_MODULES,
   ALLOWED_REACTIONS,
-  ALLOWED_TRIGGERS,
   ALLOWED_VISIBILITIES,
   checkServerModeration,
   computeScopedHash,
@@ -12,6 +11,7 @@ import {
   generateManageKey,
   generateRandomSlug,
   jsonResponse,
+  resolveAuthorizedTrigger,
   sanitizeHandle,
   sanitizePrivateSlug,
   validateOptionalHttpUrl,
@@ -458,10 +458,18 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
         return jsonResponse({ ok: false, error: 'INVALID_MEDIA_URL' }, 400);
       }
 
-      const triggerTag =
-        typeof payload.triggerTag === 'string' && ALLOWED_TRIGGERS.has(payload.triggerTag)
-          ? payload.triggerTag
-          : null;
+      let triggerTag: string | null = null;
+      if (typeof payload.triggerTag === 'string' && payload.triggerTag.trim()) {
+        const actorHandle = sanitizeHandle(payload.ownerHandle ?? payload.actorHandle);
+        const resolved = await resolveAuthorizedTrigger(env, payload.triggerTag, actorHandle);
+        if (!resolved.allowed) {
+          return jsonResponse(
+            { ok: false, error: resolved.reason || 'TRIGGER_FORBIDDEN' },
+            403
+          );
+        }
+        triggerTag = resolved.displayTag;
+      }
 
       const senderAliasRaw =
         typeof payload.senderAlias === 'string' ? payload.senderAlias.trim() : '';

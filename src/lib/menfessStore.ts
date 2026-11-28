@@ -8,9 +8,11 @@ import type {
   ChatMessage,
   ChatReplyQuote,
   ChatRoom,
+  CustomTrigger,
   InteractionMode,
   MenfessPost,
   MenfessReply,
+  PostAudienceScope,
   QaMessage,
   TriggerTag,
 } from '../types/menfess';
@@ -54,7 +56,7 @@ function writeLocal<T>(key: string, value: T): void {
   }
 }
 
-export type SyncTopic = 'posts' | 'qa' | 'rooms' | 'private_links';
+export type SyncTopic = 'posts' | 'qa' | 'rooms' | 'private_links' | 'triggers';
 
 export function broadcastSyncEvent(topic: SyncTopic): void {
   if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
@@ -142,18 +144,79 @@ async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null>
   }
 }
 
-export async function loadMenfessPosts(): Promise<{
+function stripBangsLocal(tag: string): string {
+  return tag.trim().replace(/^!+|!+$/g, '').toLowerCase();
+}
+
+function readLocalCustomTriggersRaw(): CustomTrigger[] {
+  try {
+    const raw = localStorage.getItem('vz_menfess_custom_triggers_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomTrigger[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function canViewerReadLocalPost(
+  post: MenfessPost,
+  viewerHandle: string | null,
+  customTriggers: CustomTrigger[]
+): boolean {
+  const scope = post.audienceScope || 'everyone';
+  if (scope === 'everyone') return true;
+  if (!viewerHandle) return false;
+  const viewer = viewerHandle.toLowerCase();
+
+  const author = post.authorSsoHandle?.toLowerCase() || post.senderHandle?.toLowerCase() || null;
+  if (author && author === viewer) return true;
+
+  if (scope === 'owner_only') return false;
+
+  if (scope === 'specific_users') {
+    return (post.audienceHandles || []).some((h) => h.toLowerCase() === viewer);
+  }
+
+  if (scope === 'trigger_circle') {
+    const canonical = stripBangsLocal(post.triggerTag);
+    const trig = customTriggers.find((t) => t.canonicalWord.toLowerCase() === canonical);
+    if (!trig) return false;
+    if (trig.usageScope === 'public') return true;
+    if (trig.ownerHandle.toLowerCase() === viewer) return true;
+    if (trig.usageScope === 'shared') {
+      return trig.sharedHandles.some((h) => h.toLowerCase() === viewer);
+    }
+    return false;
+  }
+
+  return true;
+}
+
+export async function loadMenfessPosts(viewerHandle: string | null = null): Promise<{
   posts: MenfessPost[];
   backend: StorageBackend;
 }> {
+  const query = viewerHandle ? `?viewer=${encodeURIComponent(viewerHandle)}` : '';
   const remote = await tryApiJson<{ ok: true; source: 'd1'; posts: MenfessPost[] }>(
-    '/api/menfess'
+    `/api/menfess${query}`
   );
   if (remote) {
     return { posts: remote.posts, backend: 'd1' };
   }
-  const local = promoteDueLocalPosts(readLocal<MenfessPost[]>(KEYS.posts, SEED_POSTS));
-  return { posts: local, backend: 'local' };
+  const allLocal = promoteDueLocalPosts(readLocal<MenfessPost[]>(KEYS.posts, SEED_POSTS));
+  const localTriggers = readLocalCustomTriggersRaw();
+  const visible = allLocal
+    .filter((p) => canViewerReadLocalPost(p, viewerHandle, localTriggers))
+    .map((p) => ({
+      ...p,
+      isOwnPost: Boolean(
+        viewerHandle &&
+          (p.authorSsoHandle?.toLowerCase() === viewerHandle.toLowerCase() ||
+            p.senderHandle?.toLowerCase() === viewerHandle.toLowerCase())
+      ),
+    }));
+  return { posts: visible, backend: 'local' };
 }
 
 export async function createMenfessPost(input: {
@@ -164,20 +227,55 @@ export async function createMenfessPost(input: {
   body: string;
   mediaUrl: string | null;
   scheduledAt: string | null;
+  audienceScope?: PostAudienceScope;
+  audienceHandles?: string[];
+  actorHandle?: string | null;
 }): Promise<{ post: MenfessPost; backend: StorageBackend }> {
-  const remote = await tryApiJson<{ ok: true; source: 'd1'; post: MenfessPost }>(
-    '/api/menfess',
-    {
+  try {
+    const res = await fetch('/api/menfess', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = (await res.json()) as {
+        ok?: boolean;
+        source?: string;
+        post?: MenfessPost;
+        error?: string;
+        fallbackRequired?: boolean;
+      };
+      if (res.ok && data.ok && data.source === 'd1' && data.post) {
+        return { post: data.post, backend: 'd1' };
+      }
+      if (!data.fallbackRequired && res.status !== 503 && data.error) {
+        throw new Error(data.error);
+      }
     }
-  );
-  if (remote) {
-    return { post: remote.post, backend: 'd1' };
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      [
+        'TRIGGER_FORBIDDEN',
+        'TRIGGER_NOT_FOUND',
+        'AUDIENCE_HANDLES_REQUIRED',
+        'SAFETY_POLICY_VIOLATION',
+      ].includes(err.message)
+    ) {
+      throw err;
+    }
+    // Network or D1 unavailable -> fall through to local storage
   }
 
   const isScheduled =
     Boolean(input.scheduledAt) && new Date(input.scheduledAt!).getTime() > Date.now() + 15_000;
+
+  const audienceScope: PostAudienceScope = input.actorHandle
+    ? input.audienceScope || 'everyone'
+    : 'everyone';
+  const audienceHandles =
+    audienceScope === 'specific_users' ? input.audienceHandles || [] : [];
 
   const post: MenfessPost = {
     id: makeLocalId('mf'),
@@ -190,6 +288,10 @@ export async function createMenfessPost(input: {
     status: isScheduled ? 'scheduled' : 'published',
     scheduledAt: isScheduled ? input.scheduledAt : null,
     likesCount: 0,
+    audienceScope,
+    audienceHandles,
+    authorSsoHandle: input.actorHandle || null,
+    isOwnPost: Boolean(input.actorHandle),
     createdAt: new Date().toISOString(),
     replies: [],
   };

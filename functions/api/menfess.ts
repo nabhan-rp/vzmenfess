@@ -1,13 +1,18 @@
 import type { PagesFunction } from '../types';
 import {
   ALLOWED_MODES,
-  ALLOWED_TRIGGERS,
+  ALLOWED_POST_AUDIENCES,
   checkServerModeration,
   computeSenderHash,
   createId,
   jsonResponse,
+  resolveAuthorizedTrigger,
+  safeParseHandleJson,
   sanitizeHandle,
+  sanitizeHandleList,
+  stripTriggerBangs,
   validateOptionalHttpUrl,
+  type CustomTriggerRow,
 } from './_utils';
 
 interface PostRow {
@@ -21,6 +26,9 @@ interface PostRow {
   status: string;
   scheduled_at: string | null;
   likes_count: number;
+  audience_scope?: string | null;
+  audience_handles_json?: string | null;
+  author_sso_handle?: string | null;
   created_at: string;
 }
 
@@ -35,10 +43,50 @@ interface ReplyRow {
   created_at: string;
 }
 
-export const onRequestGet: PagesFunction = async ({ env }) => {
+function canViewerReadPost(
+  post: PostRow,
+  viewer: string | null,
+  triggerMap: Map<string, CustomTriggerRow>
+): boolean {
+  const scope = post.audience_scope || 'everyone';
+  if (scope === 'everyone') return true;
+  if (!viewer) return false;
+
+  const authorSso = post.author_sso_handle ? post.author_sso_handle.toLowerCase() : null;
+  if (authorSso && authorSso === viewer) return true;
+
+  if (scope === 'owner_only') {
+    return false;
+  }
+
+  if (scope === 'specific_users') {
+    const allowed = safeParseHandleJson(post.audience_handles_json);
+    return allowed.includes(viewer);
+  }
+
+  if (scope === 'trigger_circle') {
+    const canonical = stripTriggerBangs(post.trigger_tag);
+    const trig = triggerMap.get(canonical);
+    if (!trig) return false;
+    if (trig.usage_scope === 'public') return true;
+    if (trig.owner_handle.toLowerCase() === viewer) return true;
+    if (trig.usage_scope === 'shared') {
+      const shared = safeParseHandleJson(trig.shared_handles_json);
+      return shared.includes(viewer);
+    }
+    return false;
+  }
+
+  return true;
+}
+
+export const onRequestGet: PagesFunction = async ({ request, env }) => {
   if (!env.DB) {
     return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
   }
+
+  const url = new URL(request.url);
+  const viewer = sanitizeHandle(url.searchParams.get('viewer'));
 
   try {
     const nowIso = new Date().toISOString();
@@ -52,14 +100,48 @@ export const onRequestGet: PagesFunction = async ({ env }) => {
       .bind(nowIso)
       .run();
 
-    const { results: posts } = await env.DB.prepare(
-      `SELECT id, mode, sender_handle, recipient_handle, trigger_tag, body, media_url,
-              status, scheduled_at, likes_count, created_at
-       FROM menfess_posts
-       WHERE status IN ('published', 'scheduled')
-       ORDER BY created_at DESC
-       LIMIT 100`
-    ).all<PostRow>();
+    let posts: PostRow[] = [];
+    try {
+      const res = await env.DB.prepare(
+        `SELECT id, mode, sender_handle, recipient_handle, trigger_tag, body, media_url,
+                status, scheduled_at, likes_count, audience_scope, audience_handles_json,
+                author_sso_handle, created_at
+         FROM menfess_posts
+         WHERE status IN ('published', 'scheduled')
+         ORDER BY created_at DESC
+         LIMIT 120`
+      ).all<PostRow>();
+      posts = res.results;
+    } catch {
+      // Defensive fallback for existing D1 tables before audience columns are migrated
+      const legacy = await env.DB.prepare(
+        `SELECT id, mode, sender_handle, recipient_handle, trigger_tag, body, media_url,
+                status, scheduled_at, likes_count, created_at
+         FROM menfess_posts
+         WHERE status IN ('published', 'scheduled')
+         ORDER BY created_at DESC
+         LIMIT 120`
+      ).all<PostRow>();
+      posts = legacy.results;
+    }
+
+    // Load custom triggers map for trigger_circle membership evaluation
+    const triggerMap = new Map<string, CustomTriggerRow>();
+    try {
+      const trigRes = await env.DB.prepare(
+        `SELECT canonical_word, bang_position, display_tag, owner_handle, usage_scope, shared_handles_json, created_at
+         FROM custom_triggers
+         LIMIT 400`
+      ).all<CustomTriggerRow>();
+      for (const row of trigRes.results) {
+        triggerMap.set(row.canonical_word.toLowerCase(), row);
+      }
+    } catch {
+      // custom_triggers table not migrated yet
+    }
+
+    const visiblePosts = posts.filter((p) => canViewerReadPost(p, viewer, triggerMap));
+    const visiblePostIds = new Set(visiblePosts.map((p) => p.id));
 
     const { results: replies } = await env.DB.prepare(
       `SELECT id, post_id, parent_reply_id, is_anonymous, author_handle, body, likes_count, created_at
@@ -70,6 +152,7 @@ export const onRequestGet: PagesFunction = async ({ env }) => {
 
     const repliesByPost = new Map<string, unknown[]>();
     for (const r of replies) {
+      if (!visiblePostIds.has(r.post_id)) continue;
       const list = repliesByPost.get(r.post_id) || [];
       list.push({
         id: r.id,
@@ -84,20 +167,30 @@ export const onRequestGet: PagesFunction = async ({ env }) => {
       repliesByPost.set(r.post_id, list);
     }
 
-    const mapped = posts.map((p) => ({
-      id: p.id,
-      mode: p.mode,
-      senderHandle: p.mode.startsWith('anon_') ? null : p.sender_handle,
-      recipientHandle: p.mode.endsWith('_user') ? p.recipient_handle : null,
-      triggerTag: p.trigger_tag,
-      body: p.body,
-      mediaUrl: p.media_url,
-      status: p.status,
-      scheduledAt: p.scheduled_at,
-      likesCount: p.likes_count,
-      createdAt: p.created_at,
-      replies: repliesByPost.get(p.id) || [],
-    }));
+    const mapped = visiblePosts.map((p) => {
+      const audienceScope = p.audience_scope || 'everyone';
+      const audienceHandles = safeParseHandleJson(p.audience_handles_json);
+      const isOwnPost = Boolean(
+        viewer && p.author_sso_handle && p.author_sso_handle.toLowerCase() === viewer
+      );
+      return {
+        id: p.id,
+        mode: p.mode,
+        senderHandle: p.mode.startsWith('anon_') ? null : p.sender_handle,
+        recipientHandle: p.mode.endsWith('_user') ? p.recipient_handle : null,
+        triggerTag: p.trigger_tag,
+        body: p.body,
+        mediaUrl: p.media_url,
+        status: p.status,
+        scheduledAt: p.scheduled_at,
+        likesCount: p.likes_count,
+        audienceScope,
+        audienceHandles,
+        isOwnPost,
+        createdAt: p.created_at,
+        replies: repliesByPost.get(p.id) || [],
+      };
+    });
 
     return jsonResponse({ ok: true, source: 'd1', posts: mapped });
   } catch {
@@ -117,15 +210,22 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
   }
 
-  const mode = typeof payload.mode === 'string' && ALLOWED_MODES.has(payload.mode)
-    ? payload.mode
-    : 'anon_to_anon';
-  const triggerTag =
-    typeof payload.triggerTag === 'string' && ALLOWED_TRIGGERS.has(payload.triggerTag)
-      ? payload.triggerTag
-      : 'fess!';
-  const body = typeof payload.body === 'string' ? payload.body.trim() : '';
+  const mode =
+    typeof payload.mode === 'string' && ALLOWED_MODES.has(payload.mode)
+      ? payload.mode
+      : 'anon_to_anon';
 
+  const actorHandle = sanitizeHandle(payload.actorHandle ?? payload.authorSsoHandle);
+  const resolvedTrigger = await resolveAuthorizedTrigger(env, payload.triggerTag, actorHandle);
+  if (!resolvedTrigger.allowed) {
+    return jsonResponse(
+      { ok: false, error: resolvedTrigger.reason || 'TRIGGER_FORBIDDEN' },
+      403
+    );
+  }
+  const triggerTag = resolvedTrigger.displayTag;
+
+  const body = typeof payload.body === 'string' ? payload.body.trim() : '';
   if (body.length < 3 || body.length > 1000) {
     return jsonResponse({ ok: false, error: 'BODY_LENGTH_INVALID' }, 400);
   }
@@ -150,6 +250,22 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     return jsonResponse({ ok: false, error: 'INVALID_MEDIA_URL' }, 400);
   }
 
+  const rawAudience =
+    typeof payload.audienceScope === 'string' && ALLOWED_POST_AUDIENCES.has(payload.audienceScope)
+      ? payload.audienceScope
+      : 'everyone';
+
+  // Non-SSO guests can only publish publicly
+  const audienceScope = actorHandle ? rawAudience : 'everyone';
+  const audienceHandles =
+    audienceScope === 'specific_users'
+      ? sanitizeHandleList(payload.audienceHandles, actorHandle)
+      : [];
+
+  if (audienceScope === 'specific_users' && audienceHandles.length === 0) {
+    return jsonResponse({ ok: false, error: 'AUDIENCE_HANDLES_REQUIRED' }, 400);
+  }
+
   let scheduledAt: string | null = null;
   let status: 'published' | 'scheduled' = 'published';
   if (typeof payload.scheduledAt === 'string' && payload.scheduledAt.trim()) {
@@ -165,25 +281,57 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
   const senderHash = await computeSenderHash(request, env);
 
   try {
-    await env.DB.prepare(
-      `INSERT INTO menfess_posts
-        (id, mode, sender_handle, sender_hash, recipient_handle, trigger_tag, body, media_url, status, scheduled_at, likes_count, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
-    )
-      .bind(
-        id,
-        mode,
-        senderHandle,
-        senderHash,
-        recipientHandle,
-        triggerTag,
-        body,
-        mediaUrl,
-        status,
-        scheduledAt,
-        createdAt
+    try {
+      await env.DB.prepare(
+        `INSERT INTO menfess_posts
+          (id, mode, sender_handle, sender_hash, recipient_handle, trigger_tag, body, media_url,
+           status, scheduled_at, likes_count, audience_scope, audience_handles_json, author_sso_handle, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`
       )
-      .run();
+        .bind(
+          id,
+          mode,
+          senderHandle,
+          senderHash,
+          recipientHandle,
+          triggerTag,
+          body,
+          mediaUrl,
+          status,
+          scheduledAt,
+          audienceScope,
+          JSON.stringify(audienceHandles),
+          actorHandle,
+          createdAt
+        )
+        .run();
+    } catch (insertErr) {
+      const msg = insertErr instanceof Error ? insertErr.message : '';
+      // Fallback for legacy schema ONLY when post is public ('everyone')
+      if (audienceScope === 'everyone' && msg.includes('no column named')) {
+        await env.DB.prepare(
+          `INSERT INTO menfess_posts
+            (id, mode, sender_handle, sender_hash, recipient_handle, trigger_tag, body, media_url, status, scheduled_at, likes_count, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+        )
+          .bind(
+            id,
+            mode,
+            senderHandle,
+            senderHash,
+            recipientHandle,
+            triggerTag,
+            body,
+            mediaUrl,
+            status,
+            scheduledAt,
+            createdAt
+          )
+          .run();
+      } else {
+        throw insertErr;
+      }
+    }
 
     return jsonResponse(
       {
@@ -200,6 +348,9 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
           status,
           scheduledAt,
           likesCount: 0,
+          audienceScope,
+          audienceHandles,
+          isOwnPost: Boolean(actorHandle),
           createdAt,
           replies: [],
         },

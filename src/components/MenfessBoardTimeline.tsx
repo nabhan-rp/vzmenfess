@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -7,15 +7,20 @@ import {
   Copy,
   CornerDownRight,
   Flag,
+  Globe,
   Heart,
   Image as ImageIcon,
   LayoutGrid,
   List,
+  Lock,
   MessageSquare,
+  Plus,
   Search,
   Send,
   ShieldAlert,
   Sparkles,
+  UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -24,6 +29,10 @@ import {
   MODE_META,
   TRIGGER_TAGS,
 } from '../data/menfessI18n';
+import {
+  parseSharedHandlesInput,
+  stripTriggerBangs,
+} from '../lib/customTriggerStore';
 import {
   evaluateModeration,
   isValidHttpUrl,
@@ -34,10 +43,12 @@ import {
 import { formatRelativeTime, formatScheduleTime } from '../lib/timeFormat';
 import type {
   AbusePrefill,
+  CustomTrigger,
   InteractionMode,
   Language,
   MenfessPost,
   MenfessReply,
+  PostAudienceScope,
   TriggerTag,
   VisualCardDraft,
   VzSsoAccount,
@@ -47,6 +58,9 @@ interface MenfessBoardTimelineProps {
   lang: Language;
   posts: MenfessPost[];
   account: VzSsoAccount;
+  customTriggers: CustomTrigger[];
+  pickedTriggerSignal?: { tag: string; seq: number } | null;
+  onOpenTriggerManager: () => void;
   onCreatePost: (input: {
     mode: InteractionMode;
     senderHandle: string | null;
@@ -55,6 +69,8 @@ interface MenfessBoardTimelineProps {
     body: string;
     mediaUrl: string | null;
     scheduledAt: string | null;
+    audienceScope: PostAudienceScope;
+    audienceHandles: string[];
   }) => Promise<void>;
   onPublishScheduledNow: (postId: string) => Promise<void>;
   onLikePost: (postId: string) => Promise<void>;
@@ -90,6 +106,9 @@ export function MenfessBoardTimeline({
   lang,
   posts,
   account,
+  customTriggers,
+  pickedTriggerSignal,
+  onOpenTriggerManager,
   onCreatePost,
   onPublishScheduledNow,
   onLikePost,
@@ -104,6 +123,8 @@ export function MenfessBoardTimeline({
   // Composer state
   const [mode, setMode] = useState<InteractionMode>('anon_to_anon');
   const [triggerTag, setTriggerTag] = useState<TriggerTag>('fess!');
+  const [audienceScope, setAudienceScope] = useState<PostAudienceScope>('everyone');
+  const [audienceHandlesInput, setAudienceHandlesInput] = useState('');
   const [senderInput, setSenderInput] = useState('');
   const [recipientInput, setRecipientInput] = useState('');
   const [body, setBody] = useState('');
@@ -130,6 +151,52 @@ export function MenfessBoardTimeline({
   const [replyAsAnon, setReplyAsAnon] = useState(true);
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  // Sync trigger chosen from CustomTriggerModal
+  useEffect(() => {
+    if (pickedTriggerSignal?.tag) {
+      setTriggerTag(pickedTriggerSignal.tag);
+    }
+  }, [pickedTriggerSignal]);
+
+  const activeCustomTrigger = useMemo(() => {
+    const canonical = stripTriggerBangs(triggerTag);
+    return (
+      customTriggers.find((ct) => ct.canonicalWord.toLowerCase() === canonical) || null
+    );
+  }, [customTriggers, triggerTag]);
+
+  // Reset trigger_circle audience if user switches back to a built-in default tag
+  useEffect(() => {
+    if (!activeCustomTrigger && audienceScope === 'trigger_circle') {
+      setAudienceScope('everyone');
+    }
+  }, [activeCustomTrigger, audienceScope]);
+
+  // Reset audience to everyone if user signs out
+  useEffect(() => {
+    if (!account.isAuthenticated && audienceScope !== 'everyone') {
+      setAudienceScope('everyone');
+    }
+  }, [account.isAuthenticated, audienceScope]);
+
+  const filterTriggerOptions = useMemo(() => {
+    const list: string[] = [...TRIGGER_TAGS];
+    const seen = new Set(list.map((tag) => tag.toLowerCase()));
+    for (const ct of customTriggers) {
+      if (!seen.has(ct.displayTag.toLowerCase())) {
+        seen.add(ct.displayTag.toLowerCase());
+        list.push(ct.displayTag);
+      }
+    }
+    for (const p of posts) {
+      if (p.triggerTag && !seen.has(p.triggerTag.toLowerCase())) {
+        seen.add(p.triggerTag.toLowerCase());
+        list.push(p.triggerTag);
+      }
+    }
+    return list;
+  }, [customTriggers, posts]);
 
   const modResult = useMemo(() => evaluateModeration(body, lang), [body, lang]);
 
@@ -244,6 +311,26 @@ export function MenfessBoardTimeline({
       scheduledIso = parsed.toISOString();
     }
 
+    const effectiveAudience: PostAudienceScope = account.isAuthenticated
+      ? audienceScope
+      : 'everyone';
+    const parsedAudienceHandles =
+      effectiveAudience === 'specific_users'
+        ? parseSharedHandlesInput(
+            audienceHandlesInput,
+            account.isAuthenticated ? account.username : null
+          )
+        : [];
+
+    if (effectiveAudience === 'specific_users' && parsedAudienceHandles.length === 0) {
+      setComposerError(
+        lang === 'id'
+          ? 'Masukkan minimal satu @username untuk audiens orang tertentu.'
+          : 'Enter at least one @username for specific-users audience.'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       await onCreatePost({
@@ -254,6 +341,8 @@ export function MenfessBoardTimeline({
         body: maskMildProfanity(trimmed),
         mediaUrl: trimmedMedia || null,
         scheduledAt: scheduledIso,
+        audienceScope: effectiveAudience,
+        audienceHandles: parsedAudienceHandles,
       });
       setBody('');
       setMediaUrl('');
@@ -264,6 +353,21 @@ export function MenfessBoardTimeline({
         showToast(t.toastScheduled);
       } else {
         showToast(t.toastPublished);
+      }
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'TRIGGER_FORBIDDEN') {
+        setComposerError(
+          lang === 'id'
+            ? 'Anda tidak memiliki izin untuk menggunakan trigger kustom tersebut.'
+            : 'You do not have permission to use that custom trigger.'
+        );
+      } else {
+        setComposerError(
+          lang === 'id'
+            ? 'Gagal mengirim menfess. Coba periksa pilihan trigger & audiens.'
+            : 'Failed to publish menfess. Please check your trigger and audience settings.'
+        );
       }
     } finally {
       setSubmitting(false);
@@ -460,26 +564,177 @@ export function MenfessBoardTimeline({
             </div>
           )}
 
-          {/* Trigger Tag Bar */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {TRIGGER_TAGS.map((tag) => {
-              const active = triggerTag === tag;
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => setTriggerTag(tag)}
-                  aria-pressed={active}
-                  className={`px-2.5 py-1 text-xs font-mono font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                      : 'bg-slate-100 dark:bg-[#191D26] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {tag}
-                </button>
-              );
-            })}
+          {/* Trigger Tag Bar (Built-in + Public & Authorized Custom Triggers) */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {TRIGGER_TAGS.map((tag) => {
+                const active = triggerTag === tag;
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setTriggerTag(tag)}
+                    aria-pressed={active}
+                    className={`px-2.5 py-1 text-xs font-mono font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                        : 'bg-slate-100 dark:bg-[#191D26] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+
+              {customTriggers.map((ct) => {
+                const active =
+                  stripTriggerBangs(triggerTag) === ct.canonicalWord.toLowerCase();
+                return (
+                  <button
+                    key={ct.canonicalWord}
+                    type="button"
+                    onClick={() => setTriggerTag(ct.displayTag)}
+                    aria-pressed={active}
+                    title={
+                      ct.usageScope === 'private'
+                        ? lang === 'id'
+                          ? `Privat milik @${ct.ownerHandle}`
+                          : `Private to @${ct.ownerHandle}`
+                        : ct.usageScope === 'shared'
+                          ? lang === 'id'
+                            ? `Berbagi oleh @${ct.ownerHandle}`
+                            : `Shared by @${ct.ownerHandle}`
+                          : lang === 'id'
+                            ? `Publik oleh @${ct.ownerHandle}`
+                            : `Public by @${ct.ownerHandle}`
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-blue-600 dark:bg-blue-500 border-blue-600 dark:border-blue-500 text-white'
+                        : 'bg-blue-50/60 dark:bg-blue-500/10 border-blue-200/80 dark:border-blue-500/25 text-blue-700 dark:text-blue-300 hover:border-blue-400'
+                    }`}
+                  >
+                    {ct.usageScope === 'private' && <Lock className="w-3 h-3 shrink-0" />}
+                    {ct.usageScope === 'shared' && <Users className="w-3 h-3 shrink-0" />}
+                    {ct.usageScope === 'public' && <Globe className="w-3 h-3 shrink-0" />}
+                    <span>{ct.displayTag}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={onOpenTriggerManager}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-dashed border-slate-300 dark:border-[#323A4B] text-slate-600 dark:text-slate-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                <span>{lang === 'id' ? 'Kelola !kata' : 'Custom !word'}</span>
+              </button>
+            </div>
+
+            {/* Post Audience Circle Selector (SSO Users) */}
+            {account.isAuthenticated && (
+              <div className="p-3 rounded-lg bg-[#FAFAFA] dark:bg-[#0E1117] border border-slate-200/90 dark:border-[#232732] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    {lang === 'id' ? 'Siapa yang bisa melihat pos ini:' : 'Who can see this post:'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAudienceScope('everyone')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        audienceScope === 'everyone'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                          : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262B38] text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Globe className="w-3 h-3" />
+                      <span>{lang === 'id' ? 'Semua Orang' : 'Everyone'}</span>
+                    </button>
+
+                    {activeCustomTrigger && (
+                      <button
+                        type="button"
+                        onClick={() => setAudienceScope('trigger_circle')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          audienceScope === 'trigger_circle'
+                            ? 'bg-blue-600 dark:bg-blue-500 text-white'
+                            : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262B38] text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <Users className="w-3 h-3" />
+                        <span>
+                          {lang === 'id'
+                            ? `Sesama ${activeCustomTrigger.displayTag}`
+                            : `${activeCustomTrigger.displayTag} Circle`}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setAudienceScope('specific_users')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        audienceScope === 'specific_users'
+                          ? 'bg-blue-600 dark:bg-blue-500 text-white'
+                          : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262B38] text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <UserCheck className="w-3 h-3" />
+                      <span>{lang === 'id' ? 'Orang Tertentu' : 'Specific @users'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAudienceScope('owner_only')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        audienceScope === 'owner_only'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                          : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262B38] text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>{lang === 'id' ? 'Hanya Saya' : 'Only Me'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {audienceScope === 'trigger_circle' && activeCustomTrigger && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {activeCustomTrigger.usageScope === 'public'
+                      ? lang === 'id'
+                        ? `Trigger ${activeCustomTrigger.displayTag} berstatus Publik — semua pengunjung dapat membaca lingkaran ini.`
+                        : `${activeCustomTrigger.displayTag} is Public — all visitors can read this circle.`
+                      : lang === 'id'
+                        ? `Hanya tampil ke pemilik (@${activeCustomTrigger.ownerHandle})${
+                            activeCustomTrigger.sharedHandles.length > 0
+                              ? ` dan anggota berbagi (${activeCustomTrigger.sharedHandles.map((h) => `@${h}`).join(', ')})`
+                              : ''
+                          }.`
+                        : `Visible only to owner (@${activeCustomTrigger.ownerHandle})${
+                            activeCustomTrigger.sharedHandles.length > 0
+                              ? ` and shared members (${activeCustomTrigger.sharedHandles.map((h) => `@${h}`).join(', ')})`
+                              : ''
+                          }.`}
+                  </p>
+                )}
+
+                {audienceScope === 'specific_users' && (
+                  <input
+                    type="text"
+                    value={audienceHandlesInput}
+                    onChange={(e) => setAudienceHandlesInput(e.target.value)}
+                    placeholder={
+                      lang === 'id'
+                        ? 'Masukkan @username pembaca (mis. @vzteam, @budi, @siti)'
+                        : 'Enter reader @usernames (e.g. @vzteam, @budi)'
+                    }
+                    className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-white dark:bg-[#13161C] border border-slate-300 dark:border-[#2A303E] text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                  />
+                )}
+              </div>
+            )}
           </div>
 
           {/* Message Body */}
@@ -712,7 +967,7 @@ export function MenfessBoardTimeline({
               className="px-3 py-2 text-xs font-mono rounded-lg bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
             >
               <option value="all">{t.allTriggers}</option>
-              {TRIGGER_TAGS.map((tag) => (
+              {filterTriggerOptions.map((tag) => (
                 <option key={tag} value={tag}>
                   {tag}
                 </option>
@@ -778,6 +1033,42 @@ export function MenfessBoardTimeline({
                       <span className="font-mono text-slate-700 dark:text-slate-300">
                         {post.triggerTag}
                       </span>
+                      {post.audienceScope && post.audienceScope !== 'everyone' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium">
+                            {post.audienceScope === 'trigger_circle' ? (
+                              <>
+                                <Users className="w-3 h-3 shrink-0" />
+                                <span>
+                                  {lang === 'id'
+                                    ? `Lingkaran ${post.triggerTag}`
+                                    : `${post.triggerTag} Circle`}
+                                </span>
+                              </>
+                            ) : post.audienceScope === 'specific_users' ? (
+                              <>
+                                <UserCheck className="w-3 h-3 shrink-0" />
+                                <span className="font-mono">
+                                  {lang === 'id' ? 'Khusus' : 'Only'}{' '}
+                                  {(post.audienceHandles || [])
+                                    .slice(0, 3)
+                                    .map((h) => `@${h}`)
+                                    .join(', ')}
+                                  {(post.audienceHandles || []).length > 3
+                                    ? ` +${(post.audienceHandles || []).length - 3}`
+                                    : ''}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3 h-3 shrink-0" />
+                                <span>{lang === 'id' ? 'Hanya Saya' : 'Only Me'}</span>
+                              </>
+                            )}
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums">
                         {post.status === 'scheduled' && post.scheduledAt
