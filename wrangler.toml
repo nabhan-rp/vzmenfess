@@ -24,11 +24,14 @@ VITE_SUPPORT_TURNSTILE_SITE_KEY = "0x4AAAAAAGWaOorjmzmCqhEP"
 # 3. Tiket laporan Abuse/DMCA dari /legal/abuse dikirim langsung ke Worker support.vz.gay
 #    (POST /api/public/tickets) menggunakan Cloudflare Turnstile (0x4AAAAAAGWaOorjmzmCqhEP).
 #
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "vz_menfess_db"
-# database_id = "<YOUR_D1_DATABASE_ID>"
-#
-# [[kv_namespaces]]
-# binding = "MENFESS_KV"
-# id = "<YOUR_KV_NAMESPACE_ID>"
+ [[d1_databases]]
+ binding = "DB"
+ database_name = "vz_menfess_db"
+ database_id = "33f9109d-0726-4ea5-84b1-beaf51ee97a2"
+
+ [[kv_namespaces]]
+ binding = "MENFESS_KV"
+ id = "45b97ebda43046879759019def9bc276"
+
+
+
