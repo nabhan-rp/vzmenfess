@@ -1,0 +1,34 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "vz-menfess"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "dist"
+
+[vars]
+APP_DOMAIN = "menfess.vz.gay"
+PARENT_PORTAL_DOMAIN = "vz.gay"
+AUTH0_DOMAIN = "accounts.vz.gay"
+ACCOUNT_DASHBOARD_URL = "https://myaccount.vz.gay"
+SPONSOR_DOMAIN = "jajanserver.com"
+VITE_SUPPORT_API_URL = "https://support.vz.gay"
+VITE_SUPPORT_TURNSTILE_SITE_KEY = "0x4AAAAAAGWaOorjmzmCqhEP"
+
+# Catatan Arsitektur VZ Menfess (menfess.vz.gay):
+# 1. Endpoint Cloudflare Pages Functions (/functions/api/menfess.ts, /functions/api/inbox.ts,
+#    /functions/api/rooms.ts) menggunakan Cloudflare D1 (binding "DB") bila diaktifkan.
+#    Apabila binding D1 belum diaktifkan atau berjalan di pratinjau lokal, aplikasi otomatis
+#    menggunakan fallback penyimpanan lokal browser + BroadcastChannel lintas tab.
+# 2. Untuk mengaktifkan D1 produksi:
+#    npx wrangler d1 create vz_menfess_db
+#    npx wrangler d1 execute vz_menfess_db --remote --file=./cloudflare/schema.sql
+#    Lalu hapus tanda komentar blok [[d1_databases]] di bawah dan isi database_id asli Anda.
+# 3. Tiket laporan Abuse/DMCA dari /legal/abuse dikirim langsung ke Worker support.vz.gay
+#    (POST /api/public/tickets) menggunakan Cloudflare Turnstile (0x4AAAAAAGWaOorjmzmCqhEP).
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "vz_menfess_db"
+# database_id = "<YOUR_D1_DATABASE_ID>"
+#
+# [[kv_namespaces]]
+# binding = "MENFESS_KV"
+# id = "<YOUR_KV_NAMESPACE_ID>"

@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /q/
+Disallow: /m/
+Disallow: /c/
+Disallow: /k/
+Disallow: /s/
+
+Sitemap: https://menfess.vz.gay/sitemap.xml

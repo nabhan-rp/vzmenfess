@@ -1,0 +1,8 @@
+{
+  "name": "Remix vz.gay -> VZ Menfess",
+  "description": "VZ Menfess (menfess.vz.gay) — Platform papan menfess publik, linimasa kiriman anonim, inbox Q&A 4 mode per @username, ruang obrolan tematik ala Discord, dan studio kartu visual di ekosistem vz.gay.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

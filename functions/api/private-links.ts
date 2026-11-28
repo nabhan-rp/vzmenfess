@@ -1,0 +1,846 @@
+import type { PagesFunction } from '../types';
+import {
+  ALLOWED_PRIVATE_MODULES,
+  ALLOWED_REACTIONS,
+  ALLOWED_TRIGGERS,
+  ALLOWED_VISIBILITIES,
+  checkServerModeration,
+  computeScopedHash,
+  computeSenderHash,
+  constantTimeEqual,
+  createId,
+  generateManageKey,
+  generateRandomSlug,
+  jsonResponse,
+  sanitizeHandle,
+  sanitizePrivateSlug,
+  validateOptionalHttpUrl,
+} from './_utils';
+
+interface PrivateLinkRow {
+  slug: string;
+  module_type: 'qa' | 'menfess' | 'chat' | 'card_prompt';
+  title: string;
+  prompt: string;
+  display_alias: string;
+  visibility: 'owner_only' | 'answered_public' | 'link_holders';
+  pin_hash: string | null;
+  manage_key_hash: string;
+  owner_sso_hash: string | null;
+  expires_at: string | null;
+  is_closed: number;
+  slow_mode_seconds: number;
+  created_at: string;
+}
+
+interface PrivateItemRow {
+  id: string;
+  link_slug: string;
+  parent_id: string | null;
+  sender_alias: string;
+  trigger_tag: string | null;
+  body: string;
+  media_url: string | null;
+  owner_reply: string | null;
+  owner_replied_at: string | null;
+  is_published: number;
+  is_hidden: number;
+  scheduled_at: string | null;
+  reply_to_id: string | null;
+  reply_to_author: string | null;
+  reply_to_excerpt: string | null;
+  likes_count: number;
+  reactions_json: string;
+  created_at: string;
+}
+
+function isLinkExpired(expiresAt: string | null): boolean {
+  if (!expiresAt) return false;
+  const ts = new Date(expiresAt).getTime();
+  return !Number.isNaN(ts) && ts <= Date.now();
+}
+
+function computeExpiresAt(preset: unknown): string | null {
+  const now = Date.now();
+  if (preset === '24h') return new Date(now + 24 * 60 * 60 * 1000).toISOString();
+  if (preset === '7d') return new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
+  if (preset === '30d') return new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+  return null;
+}
+
+function mapPublicLink(row: PrivateLinkRow, itemCount?: number) {
+  // STRICT ZERO-LEAK: never serialize manage_key_hash, pin_hash, or owner_sso_hash
+  return {
+    slug: row.slug,
+    moduleType: row.module_type,
+    title: row.title,
+    prompt: row.prompt,
+    displayAlias: row.display_alias,
+    visibility: row.visibility,
+    hasPin: Boolean(row.pin_hash),
+    expiresAt: row.expires_at,
+    isClosed: row.is_closed === 1,
+    isExpired: isLinkExpired(row.expires_at),
+    slowModeSeconds: row.slow_mode_seconds,
+    createdAt: row.created_at,
+    itemCount: typeof itemCount === 'number' ? itemCount : undefined,
+  };
+}
+
+function mapPublicItem(row: PrivateItemRow) {
+  let reactions: Record<string, number> = {};
+  try {
+    const parsed = JSON.parse(row.reactions_json) as Record<string, unknown>;
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (ALLOWED_REACTIONS.has(k) && typeof v === 'number' && Number.isFinite(v)) {
+          reactions[k] = v;
+        }
+      }
+    }
+  } catch {
+    reactions = {};
+  }
+
+  return {
+    id: row.id,
+    linkSlug: row.link_slug,
+    parentId: row.parent_id,
+    senderAlias: row.sender_alias,
+    triggerTag: row.trigger_tag,
+    body: row.body,
+    mediaUrl: row.media_url,
+    ownerReply: row.owner_reply,
+    ownerRepliedAt: row.owner_replied_at,
+    isPublished: row.is_published === 1,
+    isHidden: row.is_hidden === 1,
+    scheduledAt: row.scheduled_at,
+    replyTo: row.reply_to_id
+      ? {
+          id: row.reply_to_id,
+          author: row.reply_to_author || 'Anonim',
+          excerpt: row.reply_to_excerpt || '',
+        }
+      : null,
+    likesCount: row.likes_count,
+    reactions,
+    createdAt: row.created_at,
+  };
+}
+
+async function verifyIsOwner(
+  row: PrivateLinkRow,
+  request: Request,
+  env: Parameters<PagesFunction>[0]['env'],
+  explicitManageKey?: string | null,
+  explicitOwnerHandle?: string | null
+): Promise<boolean> {
+  const manageKey = (explicitManageKey || request.headers.get('X-VZ-Manage-Key') || '').trim();
+  if (manageKey) {
+    const hash = await computeScopedHash('manage_key', manageKey, env);
+    if (constantTimeEqual(hash, row.manage_key_hash)) return true;
+  }
+
+  const rawHandle = explicitOwnerHandle || request.headers.get('X-VZ-Owner-Handle') || '';
+  const handle = sanitizeHandle(rawHandle);
+  if (handle && row.owner_sso_hash) {
+    const ssoHash = await computeScopedHash('owner_sso', handle, env);
+    if (constantTimeEqual(ssoHash, row.owner_sso_hash)) return true;
+  }
+
+  return false;
+}
+
+export const onRequestGet: PagesFunction = async ({ request, env }) => {
+  if (!env.DB) {
+    return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
+  }
+
+  const url = new URL(request.url);
+  const slugParam = sanitizePrivateSlug(url.searchParams.get('slug'));
+  const scope = url.searchParams.get('scope');
+
+  try {
+    // Vault sync for signed-in VZ SSO owner (hidden one-way hash lookup)
+    if (scope === 'vault') {
+      const handle = sanitizeHandle(request.headers.get('X-VZ-Owner-Handle'));
+      if (!handle) {
+        return jsonResponse({ ok: true, source: 'd1', links: [] });
+      }
+      const ssoHash = await computeScopedHash('owner_sso', handle, env);
+      const { results } = await env.DB.prepare(
+        `SELECT l.*,
+                (SELECT COUNT(*) FROM private_link_items i WHERE i.link_slug = l.slug AND i.is_hidden = 0) AS item_count
+         FROM private_links l
+         WHERE l.owner_sso_hash = ?
+         ORDER BY l.created_at DESC
+         LIMIT 100`
+      )
+        .bind(ssoHash)
+        .all<PrivateLinkRow & { item_count: number }>();
+
+      return jsonResponse({
+        ok: true,
+        source: 'd1',
+        links: results.map((r) => mapPublicLink(r, r.item_count)),
+      });
+    }
+
+    // Single private link view (/q/$slug, /m/$slug, /c/$slug, /k/$slug)
+    if (!slugParam) {
+      return jsonResponse({ ok: false, error: 'SLUG_REQUIRED' }, 400);
+    }
+
+    const row = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
+      .bind(slugParam)
+      .first<PrivateLinkRow>();
+
+    if (!row) {
+      return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+    }
+
+    const isOwner = await verifyIsOwner(row, request, env);
+    let pinUnlocked = !row.pin_hash || isOwner;
+
+    if (!pinUnlocked) {
+      const providedPin = (request.headers.get('X-VZ-Pin') || '').trim();
+      if (providedPin) {
+        const providedPinHash = await computeScopedHash('pin', providedPin, env);
+        if (constantTimeEqual(providedPinHash, row.pin_hash)) {
+          pinUnlocked = true;
+        }
+      }
+    }
+
+    const countRow = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM private_link_items WHERE link_slug = ? AND is_hidden = 0`
+    )
+      .bind(row.slug)
+      .first<{ cnt: number }>();
+
+    const publicLink = mapPublicLink(row, countRow?.cnt ?? 0);
+
+    if (!pinUnlocked) {
+      return jsonResponse({
+        ok: true,
+        source: 'd1',
+        link: publicLink,
+        isOwner: false,
+        locked: true,
+        items: [],
+      });
+    }
+
+    const { results: itemRows } = await env.DB.prepare(
+      `SELECT id, link_slug, parent_id, sender_alias, trigger_tag, body, media_url,
+              owner_reply, owner_replied_at, is_published, is_hidden, scheduled_at,
+              reply_to_id, reply_to_author, reply_to_excerpt, likes_count, reactions_json, created_at
+       FROM private_link_items
+       WHERE link_slug = ?
+       ORDER BY created_at DESC
+       LIMIT 200`
+    )
+      .bind(row.slug)
+      .all<PrivateItemRow>();
+
+    const nowMs = Date.now();
+    const visibleItems = itemRows
+      .filter((item) => {
+        if (isOwner) return true;
+        if (item.is_hidden === 1) return false;
+        if (item.scheduled_at && new Date(item.scheduled_at).getTime() > nowMs) return false;
+        if (row.visibility === 'owner_only') return false;
+        if (row.visibility === 'answered_public') {
+          return item.is_published === 1 || Boolean(item.owner_reply);
+        }
+        return true;
+      })
+      .map(mapPublicItem);
+
+    return jsonResponse({
+      ok: true,
+      source: 'd1',
+      link: publicLink,
+      isOwner,
+      locked: false,
+      items: visibleItems,
+    });
+  } catch {
+    return jsonResponse({ ok: false, error: 'DATABASE_ERROR' }, 500);
+  }
+};
+
+export const onRequestPost: PagesFunction = async ({ request, env }) => {
+  if (!env.DB) {
+    return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+  }
+
+  const action = typeof payload.action === 'string' ? payload.action : 'create_link';
+
+  try {
+    // 1. Create a brand new private link
+    if (action === 'create_link') {
+      const moduleType =
+        typeof payload.moduleType === 'string' && ALLOWED_PRIVATE_MODULES.has(payload.moduleType)
+          ? (payload.moduleType as PrivateLinkRow['module_type'])
+          : 'qa';
+      const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+      const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : '';
+      const displayAliasRaw =
+        typeof payload.displayAlias === 'string' ? payload.displayAlias.trim() : '';
+      const displayAlias = displayAliasRaw.slice(0, 32) || 'Pemilik Link';
+
+      if (title.length < 2 || title.length > 90) {
+        return jsonResponse({ ok: false, error: 'INVALID_TITLE' }, 400);
+      }
+      if (prompt.length < 3 || prompt.length > 320) {
+        return jsonResponse({ ok: false, error: 'INVALID_PROMPT' }, 400);
+      }
+
+      const modCheck = checkServerModeration(`${title} ${prompt} ${displayAlias}`);
+      if (!modCheck.allowed) {
+        return jsonResponse({ ok: false, error: 'SAFETY_POLICY_VIOLATION' }, 422);
+      }
+
+      const visibility =
+        typeof payload.visibility === 'string' && ALLOWED_VISIBILITIES.has(payload.visibility)
+          ? (payload.visibility as PrivateLinkRow['visibility'])
+          : moduleType === 'qa' || moduleType === 'card_prompt'
+            ? 'answered_public'
+            : 'link_holders';
+
+      let slug = '';
+      if (typeof payload.customSlug === 'string' && payload.customSlug.trim()) {
+        const sanitized = sanitizePrivateSlug(payload.customSlug);
+        if (!sanitized) {
+          return jsonResponse({ ok: false, error: 'INVALID_CUSTOM_SLUG' }, 400);
+        }
+        const exists = await env.DB.prepare(`SELECT slug FROM private_links WHERE slug = ?`)
+          .bind(sanitized)
+          .first<{ slug: string }>();
+        if (exists) {
+          return jsonResponse({ ok: false, error: 'SLUG_ALREADY_TAKEN' }, 409);
+        }
+        slug = sanitized;
+      } else {
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const candidate = generateRandomSlug(8);
+          const exists = await env.DB.prepare(`SELECT slug FROM private_links WHERE slug = ?`)
+            .bind(candidate)
+            .first<{ slug: string }>();
+          if (!exists) {
+            slug = candidate;
+            break;
+          }
+        }
+        if (!slug) {
+          return jsonResponse({ ok: false, error: 'SLUG_GENERATION_FAILED' }, 500);
+        }
+      }
+
+      const rawPin = typeof payload.pin === 'string' ? payload.pin.trim() : '';
+      if (rawPin && (rawPin.length < 4 || rawPin.length > 12)) {
+        return jsonResponse({ ok: false, error: 'INVALID_PIN_LENGTH' }, 400);
+      }
+      const pinHash = rawPin ? await computeScopedHash('pin', rawPin, env) : null;
+
+      const manageKey = generateManageKey();
+      const manageKeyHash = await computeScopedHash('manage_key', manageKey, env);
+
+      // Hidden SSO linkage (never exposed to public/visitors)
+      const ownerHandle = sanitizeHandle(
+        request.headers.get('X-VZ-Owner-Handle') || payload.ownerHandle
+      );
+      const ownerSsoHash = ownerHandle
+        ? await computeScopedHash('owner_sso', ownerHandle, env)
+        : null;
+
+      const expiresAt = computeExpiresAt(payload.expiresIn);
+      const slowModeSeconds = Math.min(30, Math.max(0, Number(payload.slowModeSeconds) || 3));
+      const createdAt = new Date().toISOString();
+
+      await env.DB.prepare(
+        `INSERT INTO private_links
+          (slug, module_type, title, prompt, display_alias, visibility, pin_hash, manage_key_hash, owner_sso_hash, expires_at, is_closed, slow_mode_seconds, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+      )
+        .bind(
+          slug,
+          moduleType,
+          title,
+          prompt,
+          displayAlias,
+          visibility,
+          pinHash,
+          manageKeyHash,
+          ownerSsoHash,
+          expiresAt,
+          slowModeSeconds,
+          createdAt
+        )
+        .run();
+
+      return jsonResponse(
+        {
+          ok: true,
+          source: 'd1',
+          manageKey,
+          link: {
+            slug,
+            moduleType,
+            title,
+            prompt,
+            displayAlias,
+            visibility,
+            hasPin: Boolean(pinHash),
+            expiresAt,
+            isClosed: false,
+            isExpired: false,
+            slowModeSeconds,
+            createdAt,
+            itemCount: 0,
+          },
+        },
+        201
+      );
+    }
+
+    // 2. Submit an item (Q&A message, Private Menfess post/reply, Private Chat message, Card prompt response)
+    if (action === 'submit_item') {
+      const slug = sanitizePrivateSlug(payload.slug);
+      if (!slug) {
+        return jsonResponse({ ok: false, error: 'SLUG_REQUIRED' }, 400);
+      }
+
+      const row = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
+        .bind(slug)
+        .first<PrivateLinkRow>();
+      if (!row) {
+        return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+      }
+      if (row.is_closed === 1 || isLinkExpired(row.expires_at)) {
+        return jsonResponse({ ok: false, error: 'LINK_CLOSED_OR_EXPIRED' }, 403);
+      }
+
+      const isOwner = await verifyIsOwner(row, request, env);
+      if (row.pin_hash && !isOwner) {
+        const providedPin = (
+          request.headers.get('X-VZ-Pin') ||
+          (typeof payload.pin === 'string' ? payload.pin : '')
+        ).trim();
+        const providedHash = providedPin
+          ? await computeScopedHash('pin', providedPin, env)
+          : '';
+        if (!constantTimeEqual(providedHash, row.pin_hash)) {
+          return jsonResponse({ ok: false, error: 'PIN_REQUIRED' }, 403);
+        }
+      }
+
+      const body = typeof payload.body === 'string' ? payload.body.trim() : '';
+      if (body.length < 1 || body.length > 1000) {
+        return jsonResponse({ ok: false, error: 'BODY_LENGTH_INVALID' }, 400);
+      }
+
+      const modCheck = checkServerModeration(body);
+      if (!modCheck.allowed) {
+        return jsonResponse({ ok: false, error: 'SAFETY_POLICY_VIOLATION' }, 422);
+      }
+
+      const mediaUrl = payload.mediaUrl ? validateOptionalHttpUrl(payload.mediaUrl) : null;
+      if (payload.mediaUrl && !mediaUrl) {
+        return jsonResponse({ ok: false, error: 'INVALID_MEDIA_URL' }, 400);
+      }
+
+      const triggerTag =
+        typeof payload.triggerTag === 'string' && ALLOWED_TRIGGERS.has(payload.triggerTag)
+          ? payload.triggerTag
+          : null;
+
+      const senderAliasRaw =
+        typeof payload.senderAlias === 'string' ? payload.senderAlias.trim() : '';
+      const senderAlias = senderAliasRaw.slice(0, 24) || 'Anonim';
+
+      const parentId =
+        typeof payload.parentId === 'string' && payload.parentId.trim()
+          ? payload.parentId.trim().slice(0, 48)
+          : null;
+
+      let scheduledAt: string | null = null;
+      if (typeof payload.scheduledAt === 'string' && payload.scheduledAt.trim()) {
+        const parsed = new Date(payload.scheduledAt);
+        if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > Date.now() + 30_000) {
+          scheduledAt = parsed.toISOString();
+        }
+      }
+
+      const replyTo =
+        payload.replyTo && typeof payload.replyTo === 'object'
+          ? (payload.replyTo as { id?: string; author?: string; excerpt?: string })
+          : null;
+
+      const id = createId('pli');
+      const createdAt = new Date().toISOString();
+      const senderHash = await computeSenderHash(request, env);
+      const isPublished = row.visibility === 'link_holders' ? 1 : 0;
+
+      await env.DB.prepare(
+        `INSERT INTO private_link_items
+          (id, link_slug, parent_id, sender_alias, sender_hash, trigger_tag, body, media_url, is_published, is_hidden, scheduled_at, reply_to_id, reply_to_author, reply_to_excerpt, likes_count, reactions_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, '{}', ?)`
+      )
+        .bind(
+          id,
+          row.slug,
+          parentId,
+          senderAlias,
+          senderHash,
+          triggerTag,
+          body,
+          mediaUrl,
+          isPublished,
+          scheduledAt,
+          replyTo?.id ? String(replyTo.id).slice(0, 48) : null,
+          replyTo?.author ? String(replyTo.author).slice(0, 32) : null,
+          replyTo?.excerpt ? String(replyTo.excerpt).slice(0, 120) : null,
+          createdAt
+        )
+        .run();
+
+      return jsonResponse(
+        {
+          ok: true,
+          source: 'd1',
+          item: {
+            id,
+            linkSlug: row.slug,
+            parentId,
+            senderAlias,
+            triggerTag,
+            body,
+            mediaUrl,
+            ownerReply: null,
+            ownerRepliedAt: null,
+            isPublished: isPublished === 1,
+            isHidden: false,
+            scheduledAt,
+            replyTo: replyTo?.id
+              ? {
+                  id: String(replyTo.id).slice(0, 48),
+                  author: String(replyTo.author || 'Anonim').slice(0, 32),
+                  excerpt: String(replyTo.excerpt || '').slice(0, 120),
+                }
+              : null,
+            likesCount: 0,
+            reactions: {},
+            createdAt,
+          },
+        },
+        201
+      );
+    }
+
+    // 3. Verify PIN explicitly
+    if (action === 'verify_pin') {
+      const slug = sanitizePrivateSlug(payload.slug);
+      const pin = typeof payload.pin === 'string' ? payload.pin.trim() : '';
+      if (!slug || !pin) {
+        return jsonResponse({ ok: false, error: 'PIN_REQUIRED' }, 400);
+      }
+      const row = await env.DB.prepare(`SELECT pin_hash FROM private_links WHERE slug = ?`)
+        .bind(slug)
+        .first<{ pin_hash: string | null }>();
+      if (!row) {
+        return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+      }
+      if (!row.pin_hash) {
+        return jsonResponse({ ok: true, valid: true });
+      }
+      const pinHash = await computeScopedHash('pin', pin, env);
+      return jsonResponse({ ok: true, valid: constantTimeEqual(pinHash, row.pin_hash) });
+    }
+
+    // 4. Verify Manage Key explicitly
+    if (action === 'verify_manage_key') {
+      const slug = sanitizePrivateSlug(payload.slug);
+      const manageKey = typeof payload.manageKey === 'string' ? payload.manageKey.trim() : '';
+      if (!slug || !manageKey) {
+        return jsonResponse({ ok: false, error: 'MANAGE_KEY_REQUIRED' }, 400);
+      }
+      const row = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
+        .bind(slug)
+        .first<PrivateLinkRow>();
+      if (!row) {
+        return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+      }
+      const hash = await computeScopedHash('manage_key', manageKey, env);
+      const valid = constantTimeEqual(hash, row.manage_key_hash);
+      return jsonResponse({
+        ok: true,
+        valid,
+        link: valid ? mapPublicLink(row) : undefined,
+      });
+    }
+
+    return jsonResponse({ ok: false, error: 'UNSUPPORTED_ACTION' }, 400);
+  } catch {
+    return jsonResponse({ ok: false, error: 'OPERATION_FAILED' }, 500);
+  }
+};
+
+export const onRequestPatch: PagesFunction = async ({ request, env }) => {
+  if (!env.DB) {
+    return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+  }
+
+  const slug = sanitizePrivateSlug(payload.slug);
+  const action = typeof payload.action === 'string' ? payload.action : '';
+  if (!slug || !action) {
+    return jsonResponse({ ok: false, error: 'SLUG_AND_ACTION_REQUIRED' }, 400);
+  }
+
+  try {
+    const row = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
+      .bind(slug)
+      .first<PrivateLinkRow>();
+    if (!row) {
+      return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+    }
+
+    // Visitor-permitted engagement actions (PIN-checked if link has PIN)
+    if (action === 'like_item' || action === 'react_item') {
+      const isOwner = await verifyIsOwner(row, request, env);
+      if (row.pin_hash && !isOwner) {
+        const providedPin = (request.headers.get('X-VZ-Pin') || '').trim();
+        const providedHash = providedPin
+          ? await computeScopedHash('pin', providedPin, env)
+          : '';
+        if (!constantTimeEqual(providedHash, row.pin_hash)) {
+          return jsonResponse({ ok: false, error: 'PIN_REQUIRED' }, 403);
+        }
+      }
+
+      const itemId = typeof payload.itemId === 'string' ? payload.itemId.trim() : '';
+      if (!itemId) {
+        return jsonResponse({ ok: false, error: 'ITEM_ID_REQUIRED' }, 400);
+      }
+
+      if (action === 'like_item') {
+        await env.DB.prepare(
+          `UPDATE private_link_items SET likes_count = likes_count + 1 WHERE id = ? AND link_slug = ?`
+        )
+          .bind(itemId, slug)
+          .run();
+        return jsonResponse({ ok: true, source: 'd1' });
+      }
+
+      const emoji = typeof payload.emoji === 'string' ? payload.emoji.trim() : '';
+      if (!ALLOWED_REACTIONS.has(emoji)) {
+        return jsonResponse({ ok: false, error: 'INVALID_REACTION' }, 400);
+      }
+      const itemRow = await env.DB.prepare(
+        `SELECT reactions_json FROM private_link_items WHERE id = ? AND link_slug = ?`
+      )
+        .bind(itemId, slug)
+        .first<{ reactions_json: string }>();
+      if (!itemRow) {
+        return jsonResponse({ ok: false, error: 'ITEM_NOT_FOUND' }, 404);
+      }
+      const reactions: Record<string, number> = Object.create(null);
+      try {
+        const parsed = JSON.parse(itemRow.reactions_json) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (ALLOWED_REACTIONS.has(k) && typeof v === 'number' && Number.isFinite(v)) {
+              reactions[k] = v;
+            }
+          }
+        }
+      } catch {
+        // Fallback empty
+      }
+      reactions[emoji] = (reactions[emoji] || 0) + 1;
+
+      await env.DB.prepare(
+        `UPDATE private_link_items SET reactions_json = ? WHERE id = ? AND link_slug = ?`
+      )
+        .bind(JSON.stringify(reactions), itemId, slug)
+        .run();
+      return jsonResponse({ ok: true, source: 'd1', reactions });
+    }
+
+    // All remaining PATCH actions require Owner authorization (Manage Key OR hidden SSO owner hash)
+    const isOwner = await verifyIsOwner(
+      row,
+      request,
+      env,
+      typeof payload.manageKey === 'string' ? payload.manageKey : null
+    );
+    if (!isOwner) {
+      return jsonResponse({ ok: false, error: 'FORBIDDEN_OWNER_REQUIRED' }, 403);
+    }
+
+    if (action === 'reply_item') {
+      const itemId = typeof payload.itemId === 'string' ? payload.itemId.trim() : '';
+      const reply = typeof payload.reply === 'string' ? payload.reply.trim() : '';
+      if (!itemId || reply.length < 1 || reply.length > 1000) {
+        return jsonResponse({ ok: false, error: 'INVALID_REPLY' }, 400);
+      }
+      const modCheck = checkServerModeration(reply);
+      if (!modCheck.allowed) {
+        return jsonResponse({ ok: false, error: 'SAFETY_POLICY_VIOLATION' }, 422);
+      }
+      const publishItem = payload.publish !== false ? 1 : 0;
+      const repliedAt = new Date().toISOString();
+      await env.DB.prepare(
+        `UPDATE private_link_items
+         SET owner_reply = ?, owner_replied_at = ?, is_published = ?
+         WHERE id = ? AND link_slug = ?`
+      )
+        .bind(reply, repliedAt, publishItem, itemId, slug)
+        .run();
+      return jsonResponse({ ok: true, source: 'd1', repliedAt });
+    }
+
+    if (action === 'toggle_item_publish') {
+      const itemId = typeof payload.itemId === 'string' ? payload.itemId.trim() : '';
+      const nextPublished = payload.isPublished ? 1 : 0;
+      await env.DB.prepare(
+        `UPDATE private_link_items SET is_published = ? WHERE id = ? AND link_slug = ?`
+      )
+        .bind(nextPublished, itemId, slug)
+        .run();
+      return jsonResponse({ ok: true, source: 'd1' });
+    }
+
+    if (action === 'toggle_item_hidden') {
+      const itemId = typeof payload.itemId === 'string' ? payload.itemId.trim() : '';
+      const nextHidden = payload.isHidden ? 1 : 0;
+      await env.DB.prepare(
+        `UPDATE private_link_items SET is_hidden = ? WHERE id = ? AND link_slug = ?`
+      )
+        .bind(nextHidden, itemId, slug)
+        .run();
+      return jsonResponse({ ok: true, source: 'd1' });
+    }
+
+    if (action === 'update_settings') {
+      const nextTitle =
+        typeof payload.title === 'string' && payload.title.trim().length >= 2
+          ? payload.title.trim().slice(0, 90)
+          : row.title;
+      const nextPrompt =
+        typeof payload.prompt === 'string' && payload.prompt.trim().length >= 3
+          ? payload.prompt.trim().slice(0, 320)
+          : row.prompt;
+      const nextAlias =
+        typeof payload.displayAlias === 'string' && payload.displayAlias.trim()
+          ? payload.displayAlias.trim().slice(0, 32)
+          : row.display_alias;
+      const nextVisibility =
+        typeof payload.visibility === 'string' && ALLOWED_VISIBILITIES.has(payload.visibility)
+          ? payload.visibility
+          : row.visibility;
+      const nextClosed =
+        typeof payload.isClosed === 'boolean' ? (payload.isClosed ? 1 : 0) : row.is_closed;
+
+      let nextPinHash = row.pin_hash;
+      if (payload.removePin === true) {
+        nextPinHash = null;
+      } else if (typeof payload.pin === 'string' && payload.pin.trim()) {
+        const trimmedPin = payload.pin.trim();
+        if (trimmedPin.length < 4 || trimmedPin.length > 12) {
+          return jsonResponse({ ok: false, error: 'INVALID_PIN_LENGTH' }, 400);
+        }
+        nextPinHash = await computeScopedHash('pin', trimmedPin, env);
+      }
+
+      let nextExpiresAt = row.expires_at;
+      if (payload.expiresIn !== undefined) {
+        nextExpiresAt = computeExpiresAt(payload.expiresIn);
+      }
+
+      const modCheck = checkServerModeration(`${nextTitle} ${nextPrompt} ${nextAlias}`);
+      if (!modCheck.allowed) {
+        return jsonResponse({ ok: false, error: 'SAFETY_POLICY_VIOLATION' }, 422);
+      }
+
+      await env.DB.prepare(
+        `UPDATE private_links
+         SET title = ?, prompt = ?, display_alias = ?, visibility = ?, pin_hash = ?, expires_at = ?, is_closed = ?
+         WHERE slug = ?`
+      )
+        .bind(
+          nextTitle,
+          nextPrompt,
+          nextAlias,
+          nextVisibility,
+          nextPinHash,
+          nextExpiresAt,
+          nextClosed,
+          slug
+        )
+        .run();
+
+      const updated = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
+        .bind(slug)
+        .first<PrivateLinkRow>();
+
+      return jsonResponse({
+        ok: true,
+        source: 'd1',
+        link: updated ? mapPublicLink(updated) : undefined,
+      });
+    }
+
+    return jsonResponse({ ok: false, error: 'UNSUPPORTED_ACTION' }, 400);
+  } catch {
+    return jsonResponse({ ok: false, error: 'UPDATE_FAILED' }, 500);
+  }
+};
+
+export const onRequestDelete: PagesFunction = async ({ request, env }) => {
+  if (!env.DB) {
+    return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
+  }
+
+  const url = new URL(request.url);
+  const slug = sanitizePrivateSlug(url.searchParams.get('slug'));
+  if (!slug) {
+    return jsonResponse({ ok: false, error: 'SLUG_REQUIRED' }, 400);
+  }
+
+  try {
+    const row = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
+      .bind(slug)
+      .first<PrivateLinkRow>();
+    if (!row) {
+      return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+    }
+
+    const isOwner = await verifyIsOwner(row, request, env);
+    if (!isOwner) {
+      return jsonResponse({ ok: false, error: 'FORBIDDEN_OWNER_REQUIRED' }, 403);
+    }
+
+    await env.DB.prepare(`DELETE FROM private_link_items WHERE link_slug = ?`).bind(slug).run();
+    await env.DB.prepare(`DELETE FROM private_links WHERE slug = ?`).bind(slug).run();
+
+    return jsonResponse({ ok: true, source: 'd1' });
+  } catch {
+    return jsonResponse({ ok: false, error: 'DELETE_FAILED' }, 500);
+  }
+};
