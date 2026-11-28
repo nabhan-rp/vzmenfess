@@ -9,6 +9,15 @@ Format catatan perubahan ini mengikuti konvensi [Keep a Changelog](https://keepa
 
 ---
 
+## [0.1.0-alpha.6] — 2026-11-28
+
+### Ditambahkan
+- **Indikator `Alpha Version` di `UtilityBar`:** Tombol status pra-rilis dengan ikon dan nomor versi aktif (`v0.1.0-alpha.6`) yang tampil rapi di desktop maupun mobile tanpa mengganggu bilah navigasi utama.
+- **Modal Status Pengembangan Alpha (`AlphaStatusModal`):** Menampilkan ringkasan versi terkini, catatan fase Alpha, sorotan pembaruan terbaru, fokus menuju Beta, tombol menuju halaman Changelog lengkap, serta pintasan lapor bug.
+- **Halaman `ChangelogPage` (`/changelog`) & Tautan Footer:** Halaman kronologi lengkap sejak `0.1.0-alpha.1` dilengkapi filter kategori perubahan (*Semua*, *Fitur Baru*, *Perbaikan*, *Infrastruktur & Keamanan*), pencarian real-time, dukungan dwibahasa (`ID`/`EN`), serta tautan akses **Changelog (Alpha)** di bagian footer.
+
+---
+
 ## [0.1.0-alpha.5] — 2026-11-28
 
 ### Ditambahkan

@@ -53,6 +53,13 @@ export function MenfessFooter({ lang, onNavigate }: MenfessFooterProps) {
             {t.abuseLink}
           </a>
           <a
+            href="/changelog"
+            onClick={(e) => handleRouteClick(e, '/changelog')}
+            className="text-amber-700 dark:text-amber-400 font-medium hover:text-amber-900 dark:hover:text-amber-300 transition-colors whitespace-nowrap"
+          >
+            {t.changelogLink}
+          </a>
+          <a
             href="https://vz.gay"
             target="_blank"
             rel="noopener noreferrer"

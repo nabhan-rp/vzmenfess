@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ChevronDown,
+  FlaskConical,
+  LayoutGrid,
+  Monitor,
+  Moon,
+  Sun,
+} from 'lucide-react';
+import { ALPHA_STATUS } from '../data/changelogData';
 import { MENFESS_COPY, VZ_ECOSYSTEM_LINKS } from '../data/menfessI18n';
 import type { ThemePreference } from '../hooks/useTheme';
 import type { Language } from '../types/menfess';
@@ -9,6 +18,7 @@ interface UtilityBarProps {
   onChangeLang: (lang: Language) => void;
   theme: ThemePreference;
   onChangeTheme: (theme: ThemePreference) => void;
+  onOpenAlphaModal: () => void;
 }
 
 export function UtilityBar({
@@ -16,6 +26,7 @@ export function UtilityBar({
   onChangeLang,
   theme,
   onChangeTheme,
+  onOpenAlphaModal,
 }: UtilityBarProps) {
   const [ecosystemOpen, setEcosystemOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -123,13 +134,37 @@ export function UtilityBar({
             )}
           </div>
 
-          <p className="hidden lg:block text-xs text-slate-500 dark:text-slate-400 truncate">
+          <p className="hidden xl:block text-xs text-slate-500 dark:text-slate-400 truncate">
             {t.kicker}
           </p>
         </div>
 
-        {/* Right: Desktop Language & Theme Controls */}
-        <div className="hidden md:flex items-center gap-2.5 shrink-0">
+        {/* Right: Alpha Version Indicator (Desktop & Mobile) + Desktop Language & Theme Controls */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenAlphaModal}
+            aria-label={
+              lang === 'id'
+                ? `Alpha Version ${ALPHA_STATUS.version} — Lihat status pengembangan dan changelog`
+                : `Alpha Version ${ALPHA_STATUS.version} — View development status and changelog`
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-700/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/55 hover:border-amber-400 dark:hover:border-amber-500/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FlaskConical className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>Alpha Version</span>
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline text-amber-500/70 dark:text-amber-500/60"
+            >
+              ·
+            </span>
+            <span className="hidden sm:inline font-mono text-[11px] font-medium tabular-nums text-amber-700 dark:text-amber-300/90">
+              v{ALPHA_STATUS.version}
+            </span>
+          </button>
+
+          <div className="hidden md:flex items-center gap-2.5 shrink-0">
           <div
             role="group"
             aria-label="Language"
@@ -205,6 +240,7 @@ export function UtilityBar({
               <Moon className="w-3.5 h-3.5" />
               <span>{t.controls.themeDark}</span>
             </button>
+          </div>
           </div>
         </div>
       </div>

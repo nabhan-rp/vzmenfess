@@ -8,6 +8,7 @@ export type MenfessView =
   | 'inbox'
   | 'rooms'
   | 'cards'
+  | 'changelog'
   | 'legal';
 export type LegalTab = 'terms' | 'privacy' | 'abuse';
 
@@ -170,6 +171,18 @@ export function parseMenfessPathname(rawPathname: string): ParsedMenfessRoute {
       privatePrefix: null,
       legalTab: 'terms',
       pathname: '/cards',
+    };
+  }
+
+  if (lower === '/changelog' || lower === '/updates' || lower === '/releases') {
+    return {
+      view: 'changelog',
+      inboxUsername: null,
+      roomSlug: null,
+      privateSlug: null,
+      privatePrefix: null,
+      legalTab: 'terms',
+      pathname: '/changelog',
     };
   }
 

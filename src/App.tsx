@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AlphaStatusModal } from './components/AlphaStatusModal';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { ChangelogPage } from './components/ChangelogPage';
 import { ChatRoomsView } from './components/ChatRoomsView';
 import { CustomTriggerModal } from './components/CustomTriggerModal';
 import { LegalPage } from './components/LegalPage';
@@ -70,6 +72,7 @@ export default function App() {
 
   const [ssoModalOpen, setSsoModalOpen] = useState(false);
   const [triggerModalOpen, setTriggerModalOpen] = useState(false);
+  const [alphaModalOpen, setAlphaModalOpen] = useState(false);
   const [pickedTriggerSignal, setPickedTriggerSignal] = useState<{
     tag: string;
     seq: number;
@@ -164,6 +167,8 @@ export default function App() {
         : `${t.nav.rooms} — menfess.vz.gay`;
     } else if (route.view === 'cards') {
       title = `${t.nav.cards} — menfess.vz.gay`;
+    } else if (route.view === 'changelog') {
+      title = `${t.nav.changelog} — menfess.vz.gay`;
     } else if (route.view === 'legal') {
       title = `${t.nav.legal} — menfess.vz.gay`;
     }
@@ -211,6 +216,7 @@ export default function App() {
         onChangeLang={setLang}
         theme={theme}
         onChangeTheme={setTheme}
+        onOpenAlphaModal={() => setAlphaModalOpen(true)}
       />
 
       <main className="flex-1">
@@ -351,6 +357,14 @@ export default function App() {
           <VisualCardStudio lang={lang} initialDraft={cardDraft} />
         )}
 
+        {route.view === 'changelog' && (
+          <ChangelogPage
+            lang={lang}
+            onNavigate={navigate}
+            onReportBug={handleReportAbuse}
+          />
+        )}
+
         {route.view === 'legal' && (
           <LegalPage
             lang={lang}
@@ -388,6 +402,14 @@ export default function App() {
           await refreshCustomTriggers();
           await refreshPosts();
         }}
+      />
+
+      <AlphaStatusModal
+        open={alphaModalOpen}
+        lang={lang}
+        onClose={() => setAlphaModalOpen(false)}
+        onOpenChangelog={() => navigate('/changelog')}
+        onReportBug={handleReportAbuse}
       />
     </div>
   );
