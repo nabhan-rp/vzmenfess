@@ -29,7 +29,12 @@ export interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
 }
 
+export interface AssetsFetcher {
+  fetch(input: Request | string, init?: RequestInit): Promise<Response>;
+}
+
 export interface CloudflareEnv {
+  ASSETS?: AssetsFetcher;
   DB?: D1Database;
   MENFESS_KV?: KVNamespace;
   PORTAL_KV?: KVNamespace;

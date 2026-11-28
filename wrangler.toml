@@ -1,7 +1,19 @@
 #:schema node_modules/wrangler/config-schema.json
-name = "vz-menfess"
+name = "vzmenfess"
+main = "worker/index.ts"
 compatibility_date = "2025-01-01"
-pages_build_output_dir = "dist"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "menfess.vz.gay/*", zone_name = "vz.gay" }
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
 
 [vars]
 APP_DOMAIN = "menfess.vz.gay"
@@ -12,26 +24,21 @@ SPONSOR_DOMAIN = "jajanserver.com"
 VITE_SUPPORT_API_URL = "https://support.vz.gay"
 VITE_SUPPORT_TURNSTILE_SITE_KEY = "0x4AAAAAAGWaOorjmzmCqhEP"
 
-# Catatan Arsitektur VZ Menfess (menfess.vz.gay):
-# 1. Endpoint Cloudflare Pages Functions (/functions/api/menfess.ts, /functions/api/inbox.ts,
-#    /functions/api/rooms.ts) menggunakan Cloudflare D1 (binding "DB") bila diaktifkan.
-#    Apabila binding D1 belum diaktifkan atau berjalan di pratinjau lokal, aplikasi otomatis
-#    menggunakan fallback penyimpanan lokal browser + BroadcastChannel lintas tab.
-# 2. Untuk mengaktifkan D1 produksi:
-#    npx wrangler d1 create vz_menfess_db
+# Catatan Arsitektur VZ Menfess (Cloudflare Workers + Static Assets):
+# 1. Akses langsung *.workers.dev dinonaktifkan (workers_dev = false, preview_urls = false)
+#    dan diperkuat oleh pengecekan hostname di worker/index.ts (hanya menfess.vz.gay/*).
+# 2. Terapkan skema tabel D1 ke produksi:
 #    npx wrangler d1 execute vz_menfess_db --remote --file=./cloudflare/schema.sql
-#    Lalu hapus tanda komentar blok [[d1_databases]] di bawah dan isi database_id asli Anda.
-# 3. Tiket laporan Abuse/DMCA dari /legal/abuse dikirim langsung ke Worker support.vz.gay
+# 3. (Opsional namun disarankan) Setel salt hash privat via Cloudflare Worker Secret:
+#    npx wrangler secret put SENDER_HASH_SALT
+# 4. Tiket laporan Abuse/DMCA dari /legal/abuse dikirim langsung ke Worker support.vz.gay
 #    (POST /api/public/tickets) menggunakan Cloudflare Turnstile (0x4AAAAAAGWaOorjmzmCqhEP).
-#
- [[d1_databases]]
- binding = "DB"
- database_name = "vz_menfess_db"
- database_id = "33f9109d-0726-4ea5-84b1-beaf51ee97a2"
 
- [[kv_namespaces]]
- binding = "MENFESS_KV"
- id = "45b97ebda43046879759019def9bc276"
+[[d1_databases]]
+binding = "DB"
+database_name = "vz_menfess_db"
+database_id = "33f9109d-0726-4ea5-84b1-beaf51ee97a2"
 
-
-
+[[kv_namespaces]]
+binding = "MENFESS_KV"
+id = "45b97ebda43046879759019def9bc276"
