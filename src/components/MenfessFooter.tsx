@@ -18,7 +18,7 @@ export function MenfessFooter({ lang, onNavigate }: MenfessFooterProps) {
 
   return (
     <footer className="border-t border-slate-200 dark:border-[#232732] bg-white dark:bg-[#101319]">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-8 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="font-display font-bold text-slate-900 dark:text-white">

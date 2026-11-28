@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   ChevronDown,
+  Download,
   FlaskConical,
   LayoutGrid,
   Monitor,
@@ -19,6 +20,8 @@ interface UtilityBarProps {
   theme: ThemePreference;
   onChangeTheme: (theme: ThemePreference) => void;
   onOpenAlphaModal: () => void;
+  showInstallAction: boolean;
+  onInstallApp: () => void;
 }
 
 export function UtilityBar({
@@ -27,6 +30,8 @@ export function UtilityBar({
   theme,
   onChangeTheme,
   onOpenAlphaModal,
+  showInstallAction,
+  onInstallApp,
 }: UtilityBarProps) {
   const [ecosystemOpen, setEcosystemOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -139,8 +144,27 @@ export function UtilityBar({
           </p>
         </div>
 
-        {/* Right: Alpha Version Indicator (Desktop & Mobile) + Desktop Language & Theme Controls */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* Right: PWA Install + Alpha Version Indicator (Desktop & Mobile) + Desktop Language & Theme Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          {showInstallAction && (
+            <button
+              type="button"
+              onClick={onInstallApp}
+              aria-label={
+                lang === 'id'
+                  ? 'Pasang aplikasi VZ Menfess (PWA)'
+                  : 'Install VZ Menfess app (PWA)'
+              }
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/35 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">{lang === 'id' ? 'Pasang' : 'Install'}</span>
+              <span className="hidden sm:inline">
+                {lang === 'id' ? 'Pasang App' : 'Install App'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenAlphaModal}
@@ -149,22 +173,23 @@ export function UtilityBar({
                 ? `Alpha Version ${ALPHA_STATUS.version} — Lihat status pengembangan dan changelog`
                 : `Alpha Version ${ALPHA_STATUS.version} — View development status and changelog`
             }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-700/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/55 hover:border-amber-400 dark:hover:border-amber-500/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-700/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/55 hover:border-amber-400 dark:hover:border-amber-500/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FlaskConical className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span>Alpha Version</span>
+            <span className="sm:hidden">Alpha</span>
+            <span className="hidden sm:inline">Alpha Version</span>
             <span
               aria-hidden="true"
-              className="hidden sm:inline text-amber-500/70 dark:text-amber-500/60"
+              className="hidden lg:inline text-amber-500/70 dark:text-amber-500/60"
             >
               ·
             </span>
-            <span className="hidden sm:inline font-mono text-[11px] font-medium tabular-nums text-amber-700 dark:text-amber-300/90">
+            <span className="hidden lg:inline font-mono text-[11px] font-medium tabular-nums text-amber-700 dark:text-amber-300/90">
               v{ALPHA_STATUS.version}
             </span>
           </button>
 
-          <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <div className="hidden md:flex items-center gap-2 shrink-0">
           <div
             role="group"
             aria-label="Language"

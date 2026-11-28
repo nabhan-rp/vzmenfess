@@ -26,7 +26,7 @@ export interface ChangelogRelease {
 }
 
 export const ALPHA_STATUS = {
-  version: '0.1.0-alpha.6',
+  version: '0.1.0-alpha.7',
   phaseLabel: {
     id: 'Fase Alpha',
     en: 'Alpha Phase',
@@ -62,10 +62,61 @@ export const ALPHA_STATUS = {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
-    version: '0.1.0-alpha.6',
+    version: '0.1.0-alpha.7',
     date: '2026-11-28',
     phase: 'alpha',
     isLatest: true,
+    title: {
+      id: 'Optimasi SEO Dinamis, PWA Multi-OS & Navigasi Mobile Ergonomis',
+      en: 'Dynamic SEO Optimization, Multi-OS PWA & Ergonomic Mobile UX',
+    },
+    summary: {
+      id: 'Menjadikan VZ Menfess siap dipasang sebagai aplikasi PWA di Android, iOS Safari, dan Desktop, memperkuat SEO per rute beserta proteksi noindex tautan privat, serta menambahkan Bottom Tab Bar mobile.',
+      en: 'Makes VZ Menfess installable as a PWA across Android, iOS Safari, and Desktop, upgrades per-route SEO with automatic private-link noindex, and adds a thumb-friendly mobile Bottom Tab Bar.',
+    },
+    entries: [
+      {
+        id: 'a7-pwa',
+        category: 'added',
+        title: {
+          id: 'PWA Multi-OS & Multi-Browser + Tombol Pasang App',
+          en: 'Multi-OS & Multi-Browser PWA + In-App Install Prompt',
+        },
+        detail: {
+          id: 'Menambahkan Web App Manifest lengkap, Service Worker caching aman (bypass /api/*), ikon PNG 192px/512px, maskable Android, apple-touch-icon 180px iOS, indikator Mode Offline, serta tombol Install App di UtilityBar & Drawer Mobile dengan panduan khusus iOS Safari, macOS Safari, dan Firefox.',
+          en: 'Added a complete Web App Manifest, API-safe Service Worker caching, 192px/512px PNG icons, Android maskable icon, 180px iOS apple-touch-icon, Offline Mode notice, and Install App buttons in UtilityBar & Mobile Drawer with tailored iOS/macOS Safari and Firefox guides.',
+        },
+      },
+      {
+        id: 'a7-mobile',
+        category: 'added',
+        title: {
+          id: 'Bottom Tab Bar Mobile & Ergonomi Sentuh Lintas Perangkat',
+          en: 'Mobile Bottom Tab Bar & Cross-Device Touch Ergonomics',
+        },
+        detail: {
+          id: 'Menambahkan navigasi bawah ibu jari untuk 5 modul inti dengan safe-area inset iOS, target sentuh minimal 44px, pencegahan auto-zoom input iOS Safari, tinggi viewport dinamis (dvh) di Ruang Chat & Drawer, serta sinkronisasi warna status bar tema Terang/Gelap.',
+          en: 'Added a 5-tab thumb-zone bottom bar with iOS safe-area insets, >=44px touch targets, iOS Safari input auto-zoom prevention, dynamic dvh sizing in Chat Rooms & Drawer, and live Light/Dark theme-color bar sync.',
+        },
+      },
+      {
+        id: 'a7-seo',
+        category: 'changed',
+        title: {
+          id: 'SEO Per Rute, OpenGraph Lokal, JSON-LD & Noindex Link Privat',
+          en: 'Per-Route SEO, Local OpenGraph Banner, JSON-LD & Private Link Noindex',
+        },
+        detail: {
+          id: 'Memperbarui title, deskripsi, canonical, hreflang ID/EN, BreadcrumbList JSON-LD, dan kartu sosial secara dinamis per rute, memperbaiki URL og-banner.jpg lokal, memperbarui sitemap.xml, serta menambahkan X-Robots-Tag noindex otomatis untuk /q/, /m/, /c/, /k/, dan /s/*.',
+          en: 'Dynamically syncs per-route titles, descriptions, canonical URLs, ID/EN hreflang, BreadcrumbList JSON-LD, and social cards, points og-banner.jpg locally, updates sitemap.xml, and enforces automatic X-Robots-Tag noindex on /q/, /m/, /c/, /k/, and /s/*.',
+        },
+      },
+    ],
+  },
+  {
+    version: '0.1.0-alpha.6',
+    date: '2026-11-28',
+    phase: 'alpha',
     title: {
       id: 'Indikator Status Alpha & Halaman Changelog Interaktif',
       en: 'Alpha Status Indicator & Interactive Changelog Page',

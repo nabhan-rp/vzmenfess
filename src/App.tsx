@@ -8,15 +8,19 @@ import { LegalPage } from './components/LegalPage';
 import { MenfessBoardTimeline } from './components/MenfessBoardTimeline';
 import { MenfessFooter } from './components/MenfessFooter';
 import { MenfessTopBar } from './components/MenfessTopBar';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { OfflineNotice } from './components/OfflineNotice';
 import { PrivateLinksHub } from './components/PrivateLinksHub';
 import { PrivateLinkView } from './components/PrivateLinkView';
+import { PWAInstallModal } from './components/PWAInstallModal';
 import { QaInboxView } from './components/QaInboxView';
 import { SsoModal } from './components/SsoModal';
 import { UtilityBar } from './components/UtilityBar';
 import { VisualCardStudio } from './components/VisualCardStudio';
-import { MENFESS_COPY } from './data/menfessI18n';
 import { useLanguage } from './hooks/useLanguage';
 import { useMenfessRouter } from './hooks/useMenfessRouter';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import { useRouteSeo } from './hooks/useRouteSeo';
 import { useTheme } from './hooks/useTheme';
 import { useVzSso } from './hooks/useVzSso';
 import {
@@ -70,9 +74,17 @@ export default function App() {
   const [privateLinks, setPrivateLinks] = useState<PrivateLink[]>([]);
   const [customTriggers, setCustomTriggers] = useState<CustomTrigger[]>([]);
 
+  const {
+    canNativeInstall,
+    platform: pwaPlatform,
+    showInstallAction,
+    triggerInstall,
+  } = usePWAInstall();
+
   const [ssoModalOpen, setSsoModalOpen] = useState(false);
   const [triggerModalOpen, setTriggerModalOpen] = useState(false);
   const [alphaModalOpen, setAlphaModalOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
   const [pickedTriggerSignal, setPickedTriggerSignal] = useState<{
     tag: string;
     seq: number;
@@ -148,45 +160,15 @@ export default function App() {
     return () => window.clearInterval(poll);
   }, [route.view, refreshRooms]);
 
-  // Sync document title and canonical URL per route
-  useEffect(() => {
-    const t = MENFESS_COPY[lang];
-    let title = 'VZ Menfess (menfess.vz.gay) — Pesan Anonim, Inbox Q&A & Ruang Obrolan';
-    if (route.view === 'private_hub') {
-      title = `${t.nav.privateLinks} — menfess.vz.gay`;
-    } else if (route.view === 'private_link' && route.privateSlug) {
-      const prefix = route.privatePrefix ? `/${route.privatePrefix}/` : '/s/';
-      title = `${prefix}${route.privateSlug} · ${t.nav.privateLinks} — menfess.vz.gay`;
-    } else if (route.view === 'inbox') {
-      title = route.inboxUsername
-        ? `@${route.inboxUsername} · ${t.nav.inbox} — menfess.vz.gay`
-        : `${t.nav.inbox} — menfess.vz.gay`;
-    } else if (route.view === 'rooms') {
-      title = route.roomSlug
-        ? `#${route.roomSlug} · ${t.nav.rooms} — menfess.vz.gay`
-        : `${t.nav.rooms} — menfess.vz.gay`;
-    } else if (route.view === 'cards') {
-      title = `${t.nav.cards} — menfess.vz.gay`;
-    } else if (route.view === 'changelog') {
-      title = `${t.nav.changelog} — menfess.vz.gay`;
-    } else if (route.view === 'legal') {
-      title = `${t.nav.legal} — menfess.vz.gay`;
-    }
-    document.title = title;
+  // Dynamic per-route SEO (title, description, robots noindex for private links, canonical, OG/Twitter, JSON-LD)
+  useRouteSeo(route, lang);
 
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) {
-      canonical.href = `https://menfess.vz.gay${route.pathname === '/' ? '/' : route.pathname}`;
+  const handleInstallApp = useCallback(async () => {
+    const result = await triggerInstall();
+    if (result === 'guide') {
+      setInstallModalOpen(true);
     }
-  }, [
-    route.view,
-    route.inboxUsername,
-    route.roomSlug,
-    route.privateSlug,
-    route.privatePrefix,
-    route.pathname,
-    lang,
-  ]);
+  }, [triggerInstall]);
 
   const handleOpenCardStudio = (draft: VisualCardDraft) => {
     setCardDraft(draft);
@@ -199,7 +181,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-slate-900 dark:bg-[#0B0D11] dark:text-slate-100">
+    <div className="min-h-[100dvh] flex flex-col bg-[#FAFAFA] text-slate-900 dark:bg-[#0B0D11] dark:text-slate-100">
       <MenfessTopBar
         lang={lang}
         onChangeLang={setLang}
@@ -209,6 +191,10 @@ export default function App() {
         onNavigate={navigate}
         account={account}
         onOpenSsoModal={() => setSsoModalOpen(true)}
+        showInstallAction={showInstallAction}
+        onInstallApp={() => {
+          void handleInstallApp();
+        }}
       />
 
       <UtilityBar
@@ -217,6 +203,10 @@ export default function App() {
         theme={theme}
         onChangeTheme={setTheme}
         onOpenAlphaModal={() => setAlphaModalOpen(true)}
+        showInstallAction={showInstallAction}
+        onInstallApp={() => {
+          void handleInstallApp();
+        }}
       />
 
       <main className="flex-1">
@@ -411,6 +401,21 @@ export default function App() {
         onOpenChangelog={() => navigate('/changelog')}
         onReportBug={handleReportAbuse}
       />
+
+      <PWAInstallModal
+        open={installModalOpen}
+        lang={lang}
+        platform={pwaPlatform}
+        canNativeInstall={canNativeInstall}
+        onClose={() => setInstallModalOpen(false)}
+        onTriggerNativeInstall={async () => {
+          await triggerInstall();
+        }}
+      />
+
+      <OfflineNotice lang={lang} />
+
+      <MobileBottomNav lang={lang} route={route} onNavigate={navigate} />
     </div>
   );
 }

@@ -2,18 +2,38 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VZ Menfess (menfess.vz.gay) — Pesan Anonim, Inbox Q&amp;A &amp; Ruang Obrolan</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>VZ Menfess — Pesan Anonim, Q&amp;A &amp; Chat Komunitas</title>
     <meta
       name="description"
-      content="Platform menfess publik, linimasa kiriman anonim, inbox Q&amp;A 4 mode per @username, ruang obrolan tematik ala Discord, dan studio kartu visual di ekosistem vz.gay."
+      content="Kirim menfess anonim tanpa login, kelola kotak Q&amp;A @username, buat tautan privat aman, dan ngobrol di ruang tematik ekosistem vz.gay."
     />
-    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="application-name" content="VZ Menfess" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="author" content="PT Galeri Langkah Bahagia Yuwana (galbay)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta id="vz-theme-color" name="theme-color" content="#FAFAFA" />
     <meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0B0D11" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="VZ Menfess" />
+    <meta name="msapplication-TileColor" content="#0B0D11" />
+    <meta name="format-detection" content="telephone=no" />
+
     <link rel="canonical" href="https://menfess.vz.gay/" />
+    <link rel="alternate" hreflang="id" href="https://menfess.vz.gay/" />
+    <link rel="alternate" hreflang="en" href="https://menfess.vz.gay/" />
+    <link rel="alternate" hreflang="x-default" href="https://menfess.vz.gay/" />
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="VZ Menfess · vz.gay" />
     <meta property="og:url" content="https://menfess.vz.gay/" />
@@ -21,27 +41,37 @@
     <meta property="og:locale:alternate" content="en_US" />
     <meta
       property="og:title"
-      content="VZ Menfess (menfess.vz.gay) — Pesan Anonim, Inbox Q&amp;A &amp; Ruang Obrolan"
+      content="VZ Menfess — Pesan Anonim, Q&amp;A &amp; Chat Komunitas"
     />
     <meta
       property="og:description"
-      content="Kirim menfess terjadwal, tanya-jawab anonim 4 mode, ngobrol di kanal tematik, dan buat kartu visual siap bagikan di ekosistem vz.gay."
+      content="Kirim menfess anonim tanpa login, kelola kotak Q&amp;A @username, buat tautan privat aman, dan ngobrol di ruang tematik ekosistem vz.gay."
     />
-    <meta property="og:image" content="https://vz.gay/og-banner.jpg" />
+    <meta property="og:image" content="https://menfess.vz.gay/og-banner.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="VZ Menfess (menfess.vz.gay) — Layanan pesan anonim, Q&amp;A, dan obrolan komunitas oleh PT Galeri Langkah Bahagia Yuwana (galbay)"
+      content="VZ Menfess (menfess.vz.gay) — Layanan pesan anonim, Q&amp;A, tautan privat, dan ruang obrolan oleh PT Galeri Langkah Bahagia Yuwana (galbay)"
     />
+
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://menfess.vz.gay/" />
     <meta
       name="twitter:title"
-      content="VZ Menfess (menfess.vz.gay) — Pesan Anonim, Inbox Q&amp;A &amp; Ruang Obrolan"
+      content="VZ Menfess — Pesan Anonim, Q&amp;A &amp; Chat Komunitas"
     />
     <meta
       name="twitter:description"
-      content="Kirim menfess terjadwal, tanya-jawab anonim 4 mode, ngobrol di kanal tematik, dan buat kartu visual siap bagikan di ekosistem vz.gay."
+      content="Kirim menfess anonim tanpa login, kelola kotak Q&amp;A @username, buat tautan privat aman, dan ngobrol di ruang tematik ekosistem vz.gay."
     />
-    <meta name="twitter:image" content="https://vz.gay/og-banner.jpg" />
+    <meta name="twitter:image" content="https://menfess.vz.gay/og-banner.jpg" />
+    <meta
+      name="twitter:image:alt"
+      content="VZ Menfess (menfess.vz.gay) — Platform pesan anonim dan komunitas vz.gay"
+    />
+
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -50,6 +80,7 @@
             "@type": "WebSite",
             "@id": "https://menfess.vz.gay/#website",
             "name": "VZ Menfess",
+            "alternateName": "menfess.vz.gay",
             "url": "https://menfess.vz.gay/",
             "inLanguage": ["id", "en"],
             "publisher": {
@@ -62,9 +93,21 @@
             "name": "VZ Menfess",
             "url": "https://menfess.vz.gay/",
             "applicationCategory": "SocialNetworkingApplication",
-            "operatingSystem": "All",
+            "operatingSystem": "Android, iOS, Windows, macOS, Linux",
+            "browserRequirements": "Requires JavaScript. Modern HTML5 browsers supported.",
+            "softwareVersion": "0.1.0-alpha.7",
             "inLanguage": ["id", "en"],
-            "description": "Platform menfess publik, linimasa kiriman anonim, inbox Q&A 4 mode per @username, ruang obrolan tematik, dan kartu visual di ekosistem vz.gay.",
+            "image": "https://menfess.vz.gay/og-banner.jpg",
+            "description": "Platform menfess publik, tautan privat anonim (/q /m /c /k), inbox Q&A 4 mode per @username, ruang obrolan tematik, dan studio kartu visual 1080p di ekosistem vz.gay.",
+            "featureList": [
+              "Linimasa & Papan Menfess Publik",
+              "Tautan Privat 1 per 1 (/q, /m, /c, /k)",
+              "Inbox Q&A 4 Mode & Kotak /@username",
+              "Ruang Obrolan Anonim Tematik",
+              "Studio Kartu Visual PNG 1080p",
+              "Kata Trigger Kustom (!kata / kata!) & Lingkaran Audiens",
+              "PWA Multi-OS & Multi-Browser"
+            ],
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -80,6 +123,7 @@
             "name": "PT Galeri Langkah Bahagia Yuwana (galbay)",
             "alternateName": "galbay",
             "url": "https://vz.gay",
+            "logo": "https://menfess.vz.gay/pwa-512x512.png",
             "sameAs": [
               "https://vz.gay",
               "https://menfess.vz.gay",
@@ -90,6 +134,7 @@
         ]
       }
     </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -107,11 +152,15 @@
           } else {
             document.documentElement.classList.remove('dark');
           }
+          var metaTheme = document.getElementById('vz-theme-color');
+          if (metaTheme) {
+            metaTheme.setAttribute('content', isDark ? '#0B0D11' : '#FAFAFA');
+          }
         } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-[#FAFAFA] text-slate-900 dark:bg-[#0B0D11] dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
+  <body class="bg-[#FAFAFA] text-slate-900 dark:bg-[#0B0D11] dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white overflow-x-clip">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

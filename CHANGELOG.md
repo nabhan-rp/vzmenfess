@@ -9,6 +9,17 @@ Format catatan perubahan ini mengikuti konvensi [Keep a Changelog](https://keepa
 
 ---
 
+## [0.1.0-alpha.7] — 2026-11-28
+
+### Ditambahkan
+- **PWA Multi-OS & Multi-Browser:** Web App Manifest lengkap (`VZ Menfess`, *shortcuts*, `display_override`), Service Worker *auto-update* yang aman untuk `/api/*`, paket ikon PNG standar (`192×192`, `512×512`), ikon *maskable* Android, `apple-touch-icon` PNG `180×180` iOS Safari, indikator **Mode Offline**, serta tombol **Pasang App** di `UtilityBar` dan Drawer Mobile lengkap dengan modal panduan instalasi lintas browser (iOS Safari, macOS Safari, Firefox, Chromium).
+- **Navigasi Mobile `MobileBottomNav` & Ergonomi Sentuh:** Bottom Tab Bar khusus mobile untuk 5 modul inti (*Linimasa*, *Privat*, *Inbox*, *Chat*, *Kartu*) dengan `env(safe-area-inset-bottom)`, target sentuh $\ge 44\text{px}$, pencegahan *auto-zoom* input iOS Safari, tinggi viewport dinamis (`100dvh`) pada Drawer dan Ruang Chat, serta sinkronisasi dinamis `<meta name="theme-color">` sesuai tema Terang/Gelap.
+
+### Diubah & Diperbaiki
+- **Optimasi SEO Per Rute & Perlindungan Link Privat:** Pembaruan dinamis `<title>`, deskripsi, `canonical`, `hreflang` (`id`/`en`/`x-default`), OpenGraph/Twitter Card memakai `https://menfess.vz.gay/og-banner.jpg`, pengayaan JSON-LD (`WebApplication` + `BreadcrumbList`), pembaruan `sitemap.xml` & `robots.txt`, serta penerapan `noindex, nofollow` otomatis di klien dan header HTTP `X-Robots-Tag` Worker untuk seluruh tautan privat (`/q/*`, `/m/*`, `/c/*`, `/k/*`, `/s/*`).
+
+---
+
 ## [0.1.0-alpha.6] — 2026-11-28
 
 ### Ditambahkan

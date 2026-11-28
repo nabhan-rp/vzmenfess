@@ -55,7 +55,25 @@ function isAllowedHost(request: Request, env: CloudflareEnv): boolean {
   return false;
 }
 
-function withSecurityHeaders(response: Response): Response {
+function isPrivateLinkPath(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  return /^\/[qmcks]\/.+/.test(lower);
+}
+
+function isPwaControlAsset(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  return (
+    lower === '/sw.js' ||
+    lower === '/registerSW.js'.toLowerCase() ||
+    lower === '/manifest.webmanifest' ||
+    lower.startsWith('/workbox-')
+  );
+}
+
+function withSecurityHeaders(
+  response: Response,
+  options?: { noIndex?: boolean; noCachePwa?: boolean }
+): Response {
   const headers = new Headers(response.headers);
   if (!headers.has('X-Content-Type-Options')) {
     headers.set('X-Content-Type-Options', 'nosniff');
@@ -65,6 +83,12 @@ function withSecurityHeaders(response: Response): Response {
   }
   if (!headers.has('Permissions-Policy')) {
     headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  }
+  if (options?.noIndex) {
+    headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  }
+  if (options?.noCachePwa) {
+    headers.set('Cache-Control', 'no-cache, must-revalidate');
   }
   return new Response(response.body, {
     status: response.status,
@@ -153,7 +177,7 @@ export default {
       const method = request.method.toUpperCase();
       const isReadMethod = method === 'GET' || method === 'HEAD';
 
-      // For SPA routes (including /@username, /q/*, /m/*, /c/*, /k/*, /s, /inbox, /rooms/*, /cards, /legal/*),
+      // For SPA routes (including /@username, /q/*, /m/*, /c/*, /k/*, /s, /inbox, /rooms/*, /cards, /changelog, /legal/*),
       // serve /index.html directly so Cloudflare Assets never issues a percent-encoding redirect (/@ -> /%40).
       if (isReadMethod && !isStaticAssetPath(normalizedPath)) {
         const spaRequest = new Request(new URL('/index.html', request.url), {
@@ -161,11 +185,15 @@ export default {
           headers: request.headers,
         });
         const spaResponse = await env.ASSETS.fetch(spaRequest);
-        return withSecurityHeaders(spaResponse);
+        return withSecurityHeaders(spaResponse, {
+          noIndex: isPrivateLinkPath(normalizedPath),
+        });
       }
 
       const assetResponse = await env.ASSETS.fetch(request);
-      return withSecurityHeaders(assetResponse);
+      return withSecurityHeaders(assetResponse, {
+        noCachePwa: isPwaControlAsset(normalizedPath),
+      });
     }
 
     return new Response('Assets binding is not configured.', {

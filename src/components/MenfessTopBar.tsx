@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import {
   ArrowUpRight,
   ChevronRight,
+  Download,
   Globe,
   LayoutGrid,
   Menu,
@@ -26,6 +27,8 @@ interface MenfessTopBarProps {
   onNavigate: (to: string) => void;
   account: VzSsoAccount;
   onOpenSsoModal: () => void;
+  showInstallAction: boolean;
+  onInstallApp: () => void;
 }
 
 export function MenfessTopBar({
@@ -37,6 +40,8 @@ export function MenfessTopBar({
   onNavigate,
   account,
   onOpenSsoModal,
+  showInstallAction,
+  onInstallApp,
 }: MenfessTopBarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const t = MENFESS_COPY[lang];
@@ -81,13 +86,14 @@ export function MenfessTopBar({
 
   const mobileNavItems = [
     ...navItems,
+    { views: ['changelog'] as ParsedMenfessRoute['view'][], path: '/changelog', label: t.nav.changelog },
     { views: ['legal'] as ParsedMenfessRoute['view'][], path: '/legal/abuse', label: t.nav.legal },
   ];
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-[#232732] bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 backdrop-blur-md">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] border-b border-slate-200/80 dark:border-[#232732] bg-[#FAFAFA]/95 dark:bg-[#0B0D11]/95 backdrop-blur-md">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-[52px] md:h-14 flex items-center justify-between gap-4 md:gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <a
             href="/"
@@ -153,7 +159,7 @@ export function MenfessTopBar({
                     ? 'Buka menu navigasi'
                     : 'Open navigation menu'
               }
-              className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 dark:border-[#252A36] bg-white dark:bg-[#141821] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1D222F] transition-colors cursor-pointer shrink-0"
+              className="md:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-slate-200 dark:border-[#252A36] bg-white dark:bg-[#141821] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1D222F] transition-colors cursor-pointer shrink-0"
             >
               {drawerOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -172,7 +178,7 @@ export function MenfessTopBar({
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="w-full max-w-[340px] h-full overflow-y-auto bg-white dark:bg-[#101319] border-l border-slate-200 dark:border-[#232732] shadow-2xl flex flex-col justify-between p-5"
+            className="w-full max-w-[340px] h-[100dvh] overflow-y-auto bg-white dark:bg-[#101319] border-l border-slate-200 dark:border-[#232732] shadow-2xl flex flex-col justify-between p-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-6">
@@ -206,7 +212,7 @@ export function MenfessTopBar({
                         key={item.path}
                         href={item.path}
                         onClick={(e) => handleLinkClick(e, item.path)}
-                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                        className={`flex items-center justify-between min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                           isActive
                             ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 font-semibold'
                             : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#181C26]'
@@ -325,13 +331,29 @@ export function MenfessTopBar({
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-slate-200 dark:border-[#232732]">
+            <div className="mt-6 pt-4 border-t border-slate-200 dark:border-[#232732] space-y-2.5">
+              {showInstallAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onInstallApp();
+                  }}
+                  className="w-full min-h-[44px] py-2.5 px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 border border-blue-200 dark:border-blue-500/35 rounded-xl transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>
+                    {lang === 'id' ? 'Pasang Aplikasi (PWA)' : 'Install App (PWA)'}
+                  </span>
+                </button>
+              )}
+
               <a
                 href="https://vz.gay"
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setDrawerOpen(false)}
-                className="w-full py-2.5 px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-xl transition-colors"
+                className="w-full min-h-[44px] py-2.5 px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-xl transition-colors"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{t.controls.openMainPortal}</span>

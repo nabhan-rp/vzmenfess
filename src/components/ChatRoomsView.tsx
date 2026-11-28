@@ -406,23 +406,23 @@ export function ChatRoomsView({
       </div>
 
       {/* Discord-Style Workspace Frame */}
-      <div className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-hidden grid grid-cols-1 md:grid-cols-[260px_1fr] min-h-[620px] max-h-[760px]">
+      <div className="rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] overflow-hidden grid grid-cols-1 md:grid-cols-[260px_1fr] h-[calc(100dvh-235px)] min-h-[440px] md:h-[700px] md:min-h-[600px] max-h-[760px]">
         {/* Desktop Left Channel Rail */}
         <aside className="hidden md:block border-r border-slate-200 dark:border-[#232732] bg-white dark:bg-[#101319] overflow-hidden">
           {renderChannelList()}
         </aside>
 
         {/* Main Chat Panel */}
-        <div className="flex flex-col min-h-[600px] max-h-[760px] overflow-hidden">
+        <div className="flex flex-col h-full min-h-0 overflow-hidden">
           {/* Channel Header */}
           <div className="px-4 py-3 border-b border-slate-200 dark:border-[#232732] bg-white dark:bg-[#13161C] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileChannelsOpen(true)}
-                className="md:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#262B38] text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+                className="md:hidden inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-[#262B38] text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
               >
-                <Menu className="w-3.5 h-3.5" />
+                <Menu className="w-4 h-4" />
                 <span>{t.channelsToggle}</span>
               </button>
 
