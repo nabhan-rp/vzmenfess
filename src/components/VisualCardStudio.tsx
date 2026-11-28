@@ -14,11 +14,39 @@ type CardThemeId = 'vz_light' | 'vz_dark' | 'vz_cobalt' | 'vz_paper';
 
 const RATIO_SPECS: Record<
   CardRatio,
-  { width: number; height: number; labelId: string; labelEn: string }
+  {
+    width: number;
+    height: number;
+    shortRatio: string;
+    labelId: string;
+    labelEn: string;
+    frameClass: string;
+  }
 > = {
-  square: { width: 1080, height: 1080, labelId: '1:1 Persegi', labelEn: '1:1 Square' },
-  portrait: { width: 1080, height: 1350, labelId: '4:5 Potret', labelEn: '4:5 Portrait' },
-  story: { width: 1080, height: 1920, labelId: '9:16 Story', labelEn: '9:16 Story' },
+  square: {
+    width: 1080,
+    height: 1080,
+    shortRatio: '1:1',
+    labelId: '1:1 Persegi',
+    labelEn: '1:1 Square',
+    frameClass: 'w-full max-w-[440px] aspect-square',
+  },
+  portrait: {
+    width: 1080,
+    height: 1350,
+    shortRatio: '4:5',
+    labelId: '4:5 Potret',
+    labelEn: '4:5 Portrait',
+    frameClass: 'w-full max-w-[360px] aspect-[4/5]',
+  },
+  story: {
+    width: 1080,
+    height: 1920,
+    shortRatio: '9:16',
+    labelId: '9:16 Story',
+    labelEn: '9:16 Story',
+    frameClass: 'w-full max-w-[270px] aspect-[9/16]',
+  },
 };
 
 const CARD_THEMES: Record<
@@ -190,8 +218,8 @@ export function VisualCardStudio({ lang, initialDraft }: VisualCardStudioProps) 
     ctx.globalAlpha = 1;
 
     // 2. Main Elevated Card Frame
-    const padX = 84;
-    const padY = ratio === 'story' ? 220 : ratio === 'portrait' ? 120 : 96;
+    const padX = ratio === 'story' ? 76 : 84;
+    const padY = ratio === 'story' ? 190 : ratio === 'portrait' ? 112 : 84;
     const cardW = spec.width - padX * 2;
     const cardH = spec.height - padY * 2;
 
@@ -573,16 +601,20 @@ export function VisualCardStudio({ lang, initialDraft }: VisualCardStudioProps) 
         <div className="lg:col-span-7 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] p-5 sm:p-6 flex flex-col items-center space-y-4">
           <div className="w-full flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>{t.previewNote}</span>
-            <span className="font-mono tabular-nums">
-              {RATIO_SPECS[ratio].width}×{RATIO_SPECS[ratio].height}px
+            <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+              {RATIO_SPECS[ratio].shortRatio} · {RATIO_SPECS[ratio].width}×{RATIO_SPECS[ratio].height}px
             </span>
           </div>
 
-          <div className="w-full flex justify-center bg-[#FAFAFA] dark:bg-[#0B0D11] border border-slate-200/80 dark:border-[#232732] rounded-xl p-4 sm:p-6">
-            <canvas
-              ref={canvasRef}
-              className="max-w-full max-h-[600px] w-auto h-auto rounded-lg shadow-sm"
-            />
+          <div className="w-full min-h-[420px] flex items-center justify-center bg-slate-200/75 dark:bg-[#07090D] border border-slate-200/90 dark:border-[#232732] rounded-xl p-5 sm:p-8">
+            <div
+              className={`${RATIO_SPECS[ratio].frameClass} rounded-xl overflow-hidden shadow-lg ring-1 ring-slate-300/90 dark:ring-[#323A4B] transition-all duration-200`}
+            >
+              <canvas
+                ref={canvasRef}
+                className="block w-full h-full"
+              />
+            </div>
           </div>
         </div>
       </div>

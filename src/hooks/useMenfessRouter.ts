@@ -32,8 +32,18 @@ function cleanSlugSegment(raw: string): string {
     .slice(0, 36);
 }
 
+function safeDecodePathname(rawPathname: string): string {
+  try {
+    return decodeURIComponent(rawPathname);
+  } catch {
+    // Fallback: decode %40 specifically even if other malformed sequences exist
+    return rawPathname.replace(/%40/gi, '@');
+  }
+}
+
 export function parseMenfessPathname(rawPathname: string): ParsedMenfessRoute {
-  const trimmed = rawPathname.replace(/\/+$/, '') || '/';
+  const decoded = safeDecodePathname(rawPathname);
+  const trimmed = decoded.replace(/\/+$/, '') || '/';
   const lower = trimmed.toLowerCase();
 
   if (lower === '/' || lower === '/timeline' || lower === '/board') {
@@ -241,6 +251,19 @@ export function useMenfessRouter() {
   }, []);
 
   const route = parseMenfessPathname(pathname);
+
+  // If browser arrived with percent-encoded /%40username, normalize address bar back to literal /@username
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (
+      route.view === 'inbox' &&
+      route.inboxUsername &&
+      window.location.pathname.toLowerCase().startsWith('/%40')
+    ) {
+      window.history.replaceState({}, '', route.pathname);
+      setPathname(route.pathname);
+    }
+  }, [route.view, route.inboxUsername, route.pathname]);
 
   return { route, navigate, replacePath };
 }

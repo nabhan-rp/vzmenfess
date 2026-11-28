@@ -77,6 +77,28 @@ function jsonError(error: string, status: number, extraHeaders?: Record<string, 
   });
 }
 
+function isStaticAssetPath(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+
+  // /@username or /%40username can contain dots (e.g. /@john.doe) and must ALWAYS be treated as SPA routes
+  if (lower.startsWith('/@') || lower.startsWith('/%40')) {
+    return false;
+  }
+
+  // Known Vite build assets folder
+  if (lower.startsWith('/assets/')) {
+    return true;
+  }
+
+  const lastSegment = lower.slice(lower.lastIndexOf('/') + 1);
+  if (!lastSegment) {
+    return false;
+  }
+
+  // Match static file extensions (e.g. .js, .css, .svg, .png, .jpg, .ico, .txt, .xml, .json, .woff2, .webmanifest)
+  return /\.[a-z0-9]{1,12}$/i.test(lastSegment);
+}
+
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
     // Strict domain guard: reject direct *.workers.dev / *.pages.dev / unauthorized hosts
@@ -121,6 +143,20 @@ export default {
 
     // 2. Static Assets & Single-Page Application fallback via Cloudflare Workers Assets binding
     if (env.ASSETS) {
+      const method = request.method.toUpperCase();
+      const isReadMethod = method === 'GET' || method === 'HEAD';
+
+      // For SPA routes (including /@username, /q/*, /m/*, /c/*, /k/*, /s, /inbox, /rooms/*, /cards, /legal/*),
+      // serve /index.html directly so Cloudflare Assets never issues a percent-encoding redirect (/@ -> /%40).
+      if (isReadMethod && !isStaticAssetPath(normalizedPath)) {
+        const spaRequest = new Request(new URL('/index.html', request.url), {
+          method,
+          headers: request.headers,
+        });
+        const spaResponse = await env.ASSETS.fetch(spaRequest);
+        return withSecurityHeaders(spaResponse);
+      }
+
       const assetResponse = await env.ASSETS.fetch(request);
       return withSecurityHeaders(assetResponse);
     }

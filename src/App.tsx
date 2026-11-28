@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { ChatRoomsView } from './components/ChatRoomsView';
 import { LegalPage } from './components/LegalPage';
 import { MenfessBoardTimeline } from './components/MenfessBoardTimeline';
@@ -192,6 +193,11 @@ export default function App() {
       />
 
       <main className="flex-1">
+        <AppErrorBoundary
+          lang={lang}
+          resetKey={route.pathname}
+          onGoHome={() => navigate('/')}
+        >
         {route.view === 'timeline' && (
           <MenfessBoardTimeline
             lang={lang}
@@ -323,6 +329,7 @@ export default function App() {
             prefill={abusePrefill}
           />
         )}
+        </AppErrorBoundary>
       </main>
 
       <MenfessFooter lang={lang} onNavigate={navigate} />

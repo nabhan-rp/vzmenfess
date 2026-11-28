@@ -107,6 +107,8 @@ export function QaInboxView({
       setSubTab('personal');
       setSelectedHandle(activeUsername);
       setLookupInput(activeUsername);
+      setRecipientInput(activeUsername);
+      setMode((prev) => (prev === 'user_to_user' ? 'user_to_user' : 'anon_to_user'));
     }
   }, [activeUsername]);
 

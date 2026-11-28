@@ -224,6 +224,33 @@ export function PrivateLinkView({
     );
   }, [body, lang]);
 
+  // Derived item lists per module (must stay above all conditional early returns)
+  const rootMenfessItems = useMemo(
+    () => items.filter((item) => !item.parentId),
+    [items]
+  );
+
+  const repliesByParent = useMemo(() => {
+    const map = new Map<string, PrivateLinkItem[]>();
+    for (const item of items) {
+      if (!item.parentId) continue;
+      const list = map.get(item.parentId) || [];
+      list.push(item);
+      map.set(item.parentId, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    }
+    return map;
+  }, [items]);
+
+  const chatStreamItems = useMemo(() => {
+    const q = chatSearch.trim().toLowerCase();
+    return [...items]
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+      .filter((m) => !q || m.body.toLowerCase().includes(q) || m.senderAlias.toLowerCase().includes(q));
+  }, [items, chatSearch]);
+
   const handleCopy = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -533,32 +560,6 @@ export function PrivateLinkView({
   const canonicalPath = buildPrivatePath(link.moduleType, link.slug);
   const savedManageKey = getVaultManageKey(link.slug);
   const submissionsBlocked = link.isClosed || link.isExpired;
-
-  // Derived item lists per module
-  const rootMenfessItems = useMemo(
-    () => items.filter((item) => !item.parentId),
-    [items]
-  );
-  const repliesByParent = useMemo(() => {
-    const map = new Map<string, PrivateLinkItem[]>();
-    for (const item of items) {
-      if (!item.parentId) continue;
-      const list = map.get(item.parentId) || [];
-      list.push(item);
-      map.set(item.parentId, list);
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-    }
-    return map;
-  }, [items]);
-
-  const chatStreamItems = useMemo(() => {
-    const q = chatSearch.trim().toLowerCase();
-    return [...items]
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-      .filter((m) => !q || m.body.toLowerCase().includes(q) || m.senderAlias.toLowerCase().includes(q));
-  }, [items, chatSearch]);
 
   return (
     <section className="max-w-[1040px] mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
