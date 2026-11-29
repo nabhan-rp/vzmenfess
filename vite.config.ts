@@ -13,6 +13,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
           'favicon.svg',
           'icon.svg',
           'favicon-32x32.png',
@@ -40,19 +41,19 @@ export default defineConfig(() => {
           categories: ['social', 'communication', 'utilities'],
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/pwa-192x192.png?v=2',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/pwa-512x512.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/pwa-maskable-512x512.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -63,25 +64,25 @@ export default defineConfig(() => {
               name: 'Linimasa Publik',
               short_name: 'Linimasa',
               url: '/',
-              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+              icons: [{src: '/pwa-192x192.png?v=2', sizes: '192x192', type: 'image/png'}],
             },
             {
               name: 'Buat Link Privat',
               short_name: 'Link Privat',
               url: '/s',
-              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+              icons: [{src: '/pwa-192x192.png?v=2', sizes: '192x192', type: 'image/png'}],
             },
             {
               name: 'Inbox Q&A',
               short_name: 'Inbox',
               url: '/inbox',
-              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+              icons: [{src: '/pwa-192x192.png?v=2', sizes: '192x192', type: 'image/png'}],
             },
             {
               name: 'Ruang Obrolan',
               short_name: 'Chat',
               url: '/rooms',
-              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+              icons: [{src: '/pwa-192x192.png?v=2', sizes: '192x192', type: 'image/png'}],
             },
           ],
         },

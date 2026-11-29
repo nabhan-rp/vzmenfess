@@ -1,5 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#0B0D11" />
-  <path d="M16 20L27 44L38 20H32.5L27 33.2L21.5 20H16Z" fill="#FFFFFF" />
-  <path d="M36 24H48L36 44H48" stroke="#3B82F6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+  <defs>
+    <linearGradient id="vz-menfess-bg" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#151B28" />
+      <stop offset="100%" stop-color="#0B0D11" />
+    </linearGradient>
+    <linearGradient id="vz-menfess-bang" x1="32" y1="16" x2="32" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+  </defs>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15" fill="url(#vz-menfess-bg)" stroke="#263042" stroke-width="1.5" />
+  <path
+    d="M22 13H42C47.5228 13 52 17.4772 52 23V35C52 40.5228 47.5228 45 42 45H26.8L16.7 51.8C15.5 52.6 13.9 51.7 14.1 50.2L15.1 42.8C13.15 40.95 12 38.3 12 35V23C12 17.4772 16.4772 13 22 13Z"
+    fill="#FFFFFF"
+  />
+  <rect x="29.1" y="16.6" width="5.8" height="14.8" rx="2.9" fill="url(#vz-menfess-bang)" />
+  <circle cx="32" cy="38.4" r="3" fill="url(#vz-menfess-bang)" />
 </svg>
