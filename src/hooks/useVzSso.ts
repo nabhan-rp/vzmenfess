@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth0 } from '@auth0/auth0-react';
-import { getAuthHeaders, registerAuthTokenProvider } from '../lib/authSession';
+import {
+  clearLocalAuth0Cache,
+  getAuthHeaders,
+  getCanonicalAuthRedirectUri,
+  registerAuthTokenProvider,
+  stripOAuthParamsFromCurrentUrl,
+  stripOAuthParamsFromPath,
+} from '../lib/authSession';
 import { sanitizeHandleInput } from '../lib/moderation';
 import type { VzSsoAccount } from '../types/menfess';
 
@@ -75,7 +82,7 @@ export function useVzSso() {
   } = useAuth0();
 
   const [account, setAccount] = useState<VzSsoAccount>(EMPTY_ACCOUNT);
-  const [profileSyncing, setProfileSyncing] = useState(false);
+  const [callbackErrorText, setCallbackErrorText] = useState<string | null>(null);
 
   const [anonAlias, setAnonAliasState] = useState<string>(() => {
     try {
@@ -92,6 +99,18 @@ export function useVzSso() {
   const isAuthRef = useRef(isAuthenticated);
   isAuthRef.current = isAuthenticated;
 
+  // Clean up any leftover OAuth callback params if Auth0 reported an error so reloads never loop
+  useEffect(() => {
+    if (isAuthLoading) return;
+    if (authError) {
+      setCallbackErrorText(authError.message || 'AUTH0_CALLBACK_ERROR');
+      stripOAuthParamsFromCurrentUrl();
+    } else if (isAuthenticated) {
+      setCallbackErrorText(null);
+      stripOAuthParamsFromCurrentUrl();
+    }
+  }, [isAuthLoading, isAuthenticated, authError]);
+
   // Register cryptographic Auth0 ID token getter for all client stores
   useEffect(() => {
     if (!isAuthenticated) {
@@ -105,12 +124,23 @@ export function useVzSso() {
         let claims = await getIdTokenClaims();
         const nowSec = Math.floor(Date.now() / 1000);
         if (!claims?.__raw || (typeof claims.exp === 'number' && claims.exp - nowSec < 60)) {
-          await getAccessTokenSilently();
+          await Promise.race([
+            getAccessTokenSilently({ cacheMode: 'on' }),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('TOKEN_REFRESH_TIMEOUT')), 5000)
+            ),
+          ]);
           claims = await getIdTokenClaims();
         }
         return claims?.__raw || null;
       } catch {
-        return null;
+        // Fallback to cached raw ID token if silent refresh failed transiently
+        try {
+          const fallbackClaims = await getIdTokenClaims();
+          return fallbackClaims?.__raw || null;
+        } catch {
+          return null;
+        }
       }
     });
 
@@ -119,7 +149,7 @@ export function useVzSso() {
     };
   }, [isAuthenticated, getIdTokenClaims, getAccessTokenSilently]);
 
-  // Synchronize Auth0 session with verified D1 profile (/api/profile)
+  // Synchronize Auth0 session with verified D1 profile (/api/profile) in the background (non-blocking)
   useEffect(() => {
     let cancelled = false;
 
@@ -127,7 +157,6 @@ export function useVzSso() {
 
     if (!isAuthenticated || !user?.sub) {
       setAccount(EMPTY_ACCOUNT);
-      setProfileSyncing(false);
       return;
     }
 
@@ -144,12 +173,22 @@ export function useVzSso() {
       blockedWords,
     });
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 6000);
+
     const syncProfile = async () => {
-      setProfileSyncing(true);
       try {
-        const headers = await getAuthHeaders({ Accept: 'application/json' });
-        if (!headers.Authorization) return;
-        const res = await fetch('/api/profile', { headers });
+        const claims = await getIdTokenClaims();
+        const rawToken = claims?.__raw;
+        if (!rawToken || cancelled) return;
+
+        const res = await fetch('/api/profile', {
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${rawToken}`,
+          },
+          signal: controller.signal,
+        });
         if (!res.ok) return;
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) return;
@@ -175,9 +214,9 @@ export function useVzSso() {
           }));
         }
       } catch {
-        // Offline or Vite local dev preview without Worker backend -> keep Auth0 claims
+        // Offline, timeout, or Vite local dev preview without Worker backend -> keep Auth0 claims
       } finally {
-        if (!cancelled) setProfileSyncing(false);
+        window.clearTimeout(timeoutId);
       }
     };
 
@@ -185,8 +224,10 @@ export function useVzSso() {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
-  }, [isAuthLoading, isAuthenticated, user]);
+  }, [isAuthLoading, isAuthenticated, user, getIdTokenClaims]);
 
   useEffect(() => {
     try {
@@ -197,15 +238,27 @@ export function useVzSso() {
   }, [anonAlias]);
 
   const loginWithAuth0 = useCallback(async () => {
+    setCallbackErrorText(null);
+    const cleanReturnTo = stripOAuthParamsFromPath(
+      window.location.pathname + window.location.search
+    );
     await loginWithRedirect({
-      appState: { returnTo: window.location.pathname + window.location.search },
+      appState: { returnTo: cleanReturnTo },
+      authorizationParams: {
+        redirect_uri: getCanonicalAuthRedirectUri(),
+      },
     });
   }, [loginWithRedirect]);
 
   const signupWithAuth0 = useCallback(async () => {
+    setCallbackErrorText(null);
+    const cleanReturnTo = stripOAuthParamsFromPath(
+      window.location.pathname + window.location.search
+    );
     await loginWithRedirect({
-      appState: { returnTo: window.location.pathname + window.location.search },
+      appState: { returnTo: cleanReturnTo },
       authorizationParams: {
+        redirect_uri: getCanonicalAuthRedirectUri(),
         screen_hint: 'signup',
       },
     });
@@ -213,13 +266,23 @@ export function useVzSso() {
 
   const logoutWithAuth0 = useCallback(() => {
     registerAuthTokenProvider(null);
+    clearLocalAuth0Cache();
     setAccount(EMPTY_ACCOUNT);
+    setCallbackErrorText(null);
     void auth0Logout({
       logoutParams: {
-        returnTo: window.location.origin,
+        returnTo: getCanonicalAuthRedirectUri(),
       },
     });
   }, [auth0Logout]);
+
+  const resetLocalAuthSession = useCallback(() => {
+    registerAuthTokenProvider(null);
+    clearLocalAuth0Cache();
+    setAccount(EMPTY_ACCOUNT);
+    setCallbackErrorText(null);
+    window.location.reload();
+  }, []);
 
   const updateProfileHandle = useCallback(
     async (
@@ -304,11 +367,12 @@ export function useVzSso() {
   return {
     account,
     anonAlias,
-    isAuthLoading: isAuthLoading || profileSyncing,
-    authError: authError ? authError.message : null,
+    isAuthLoading,
+    authError: callbackErrorText || (authError ? authError.message : null),
     loginWithAuth0,
     signupWithAuth0,
     logoutWithAuth0,
+    resetLocalAuthSession,
     updateProfileHandle,
     addBlockedWord,
     removeBlockedWord,

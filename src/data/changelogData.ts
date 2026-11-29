@@ -26,7 +26,7 @@ export interface ChangelogRelease {
 }
 
 export const ALPHA_STATUS = {
-  version: '0.1.0-alpha.8',
+  version: '0.1.0-alpha.9',
   phaseLabel: {
     id: 'Fase Alpha',
     en: 'Alpha Phase',
@@ -62,10 +62,50 @@ export const ALPHA_STATUS = {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
-    version: '0.1.0-alpha.8',
+    version: '0.1.0-alpha.9',
     date: '2026-11-29',
     phase: 'alpha',
     isLatest: true,
+    title: {
+      id: 'Perbaikan Auth0 SSO Infinite Loop, CSP Web Worker & Pembaruan Instan PWA',
+      en: 'Auth0 SSO Infinite Loop Fix, CSP Web Worker Support & Instant PWA Refresh',
+    },
+    summary: {
+      id: 'Menuntaskan hang verifikasi sesi dan galat Invalid state setelah kembali dari accounts.vz.gay melalui izin CSP worker-src blob:, penyimpanan sesi localStorage + Refresh Token, penyelarasan URL callback, serta aktivasi cepat Service Worker.',
+      en: 'Resolves session verification hangs and Invalid state errors after returning from accounts.vz.gay via CSP worker-src blob: support, localStorage + Refresh Token caching, canonical callback URL alignment, and instant Service Worker activation.',
+    },
+    entries: [
+      {
+        id: 'a9-auth0-fix',
+        category: 'fixed',
+        title: {
+          id: 'Perbaikan Deadlock Web Worker Auth0 & Galat Invalid State',
+          en: 'Auth0 Web Worker Deadlock & Invalid State Recovery Fix',
+        },
+        detail: {
+          id: 'Menambahkan worker-src/child-src blob: pada CSP Cloudflare Worker agar pertukaran token Auth0 tidak pernah tertahan, beralih ke cacheLocation="localstorage" + Refresh Token tanpa iframe fallback 60 detik, menyelaraskan redirect_uri & logout returnTo ke https://menfess.vz.gay/, serta menambahkan watchdog 8 detik dan tombol Reset Sesi Lokal di modal SSO.',
+          en: 'Added worker-src/child-src blob: to Cloudflare Worker CSP so Auth0 token exchange never deadlocks, switched to localStorage + Refresh Token without 60s iframe fallback, aligned redirect_uri & logout returnTo to https://menfess.vz.gay/, and added an 8s watchdog with Reset Local Session recovery in the SSO modal.',
+        },
+      },
+      {
+        id: 'a9-pwa-cache',
+        category: 'changed',
+        title: {
+          id: 'Anti-Cache HTML SPA & Aktivasi Instan Service Worker PWA',
+          en: 'SPA HTML Cache Revalidation & Instant PWA Service Worker Activation',
+        },
+        detail: {
+          id: 'Menambahkan Cache-Control: no-cache, must-revalidate pada dokumen HTML SPA di Worker, mengaktifkan skipWaiting & clientsClaim di Workbox, mengecualikan accounts.vz.gay dari cache Service Worker (NetworkOnly), serta memuat ulang bundel baru secara aman tanpa memotong callback OAuth.',
+          en: 'Enforced Cache-Control: no-cache, must-revalidate on Worker SPA HTML responses, enabled Workbox skipWaiting & clientsClaim, excluded accounts.vz.gay from SW caching (NetworkOnly), and added safe auto-refresh without interrupting active OAuth callbacks.',
+        },
+      },
+    ],
+  },
+  {
+    version: '0.1.0-alpha.8',
+    date: '2026-11-29',
+    phase: 'alpha',
+    isLatest: false,
     title: {
       id: 'Integrasi Resmi Auth0 VZ SSO, Hardening Keamanan Menyeluruh & Perbaikan Bug Inti',
       en: 'Official Auth0 VZ SSO Integration, Comprehensive Security Hardening & Core Bug Fixes',

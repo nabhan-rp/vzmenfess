@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Check,
   Loader2,
   LogIn,
   LogOut,
   Pencil,
+  RotateCcw,
   ShieldCheck,
   UserCheck,
   UserPlus,
@@ -25,6 +27,7 @@ interface SsoModalProps {
   onLoginAuth0: () => Promise<void>;
   onSignupAuth0: () => Promise<void>;
   onLogoutAuth0: () => void;
+  onResetSession: () => void;
   onUpdateHandle: (
     handle: string,
     displayName?: string
@@ -42,6 +45,7 @@ export function SsoModal({
   onLoginAuth0,
   onSignupAuth0,
   onLogoutAuth0,
+  onResetSession,
   onUpdateHandle,
   onOpenMyInbox,
 }: SsoModalProps) {
@@ -52,6 +56,7 @@ export function SsoModal({
   const [redirecting, setRedirecting] = useState<'login' | 'signup' | null>(null);
   const [error, setError] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [loadingTimedOut, setLoadingTimedOut] = useState(false);
   const t = MENFESS_COPY[lang].sso;
 
   useEffect(() => {
@@ -70,7 +75,44 @@ export function SsoModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, account.username, account.displayName, onClose]);
 
+  // 8-second anti-hang watchdog so users are never trapped on an infinite verification spinner
+  useEffect(() => {
+    if (!open || !isLoading) {
+      setLoadingTimedOut(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLoadingTimedOut(true);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [open, isLoading]);
+
   if (!open) return null;
+
+  const formatAuthError = (rawMessage: string): string => {
+    const lower = rawMessage.toLowerCase();
+    if (
+      lower.includes('failed to fetch') ||
+      lower.includes('network') ||
+      lower.includes('cors') ||
+      lower.includes('origin')
+    ) {
+      return lang === 'id'
+        ? 'Pertukaran token dengan accounts.vz.gay ditolak browser/CORS. Pastikan https://menfess.vz.gay sudah ditambahkan di Allowed Web Origins dashboard Auth0, lalu coba lagi.'
+        : 'Token exchange with accounts.vz.gay was blocked by browser/CORS. Ensure https://menfess.vz.gay is added to Allowed Web Origins in Auth0, then try again.';
+    }
+    if (lower.includes('timeout')) {
+      return lang === 'id'
+        ? 'Verifikasi sesi accounts.vz.gay melewati batas waktu. Klik "Reset Sesi Lokal" lalu masuk kembali.'
+        : 'Session verification with accounts.vz.gay timed out. Click "Reset Local Session" and sign in again.';
+    }
+    if (lower.includes('invalid state') || lower.includes('transaction')) {
+      return lang === 'id'
+        ? 'Sesi callback Auth0 kedaluwarsa atau sudah dipakai. Klik "Masuk VZ SSO" untuk memulai sesi baru.'
+        : 'The Auth0 callback state expired or was already used. Click "Sign In with SSO" to start a fresh login.';
+    }
+    return rawMessage;
+  };
 
   const handleLogin = async () => {
     setError('');
@@ -194,7 +236,7 @@ export function SsoModal({
           {t.subtitle}
         </p>
 
-        {isLoading ? (
+        {isLoading && !loadingTimedOut ? (
           <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-500 dark:text-slate-400">
             <Loader2 className="w-5 h-5 animate-spin text-blue-600 dark:text-blue-400" />
             <span className="text-xs font-mono">
@@ -362,10 +404,29 @@ export function SsoModal({
               </p>
             </div>
 
-            {(authError || error) && (
-              <p className="text-xs text-rose-600 dark:text-rose-400">
-                {error || authError}
-              </p>
+            {(loadingTimedOut || authError || error) && (
+              <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 space-y-2">
+                <div className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    {error
+                      ? formatAuthError(error)
+                      : authError
+                        ? formatAuthError(authError)
+                        : lang === 'id'
+                          ? 'Verifikasi sesi accounts.vz.gay terlalu lama. Pastikan https://menfess.vz.gay terdaftar di Allowed Web Origins Auth0, atau reset sesi lokal lalu masuk lagi.'
+                          : 'Session verification with accounts.vz.gay took too long. Ensure https://menfess.vz.gay is listed in Auth0 Allowed Web Origins, or reset local session and sign in again.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onResetSession}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 underline underline-offset-2 hover:opacity-80 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{lang === 'id' ? 'Reset Sesi Lokal' : 'Reset Local Session'}</span>
+                </button>
+              </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

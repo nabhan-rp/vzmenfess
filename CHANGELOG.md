@@ -9,6 +9,14 @@ Format catatan perubahan ini mengikuti konvensi [Keep a Changelog](https://keepa
 
 ---
 
+## [0.1.0-alpha.9] — 2026-11-29
+
+### Diperbaiki & Diubah
+- **Auth0 VZ SSO Anti-Hang & Anti-`Invalid state`:** Menambahkan direktif `worker-src 'self' blob:` dan `child-src 'self' blob:` pada `Content-Security-Policy` Cloudflare Worker agar Web Worker Auth0 tidak diblokir, beralih ke `cacheLocation="localstorage"` + Refresh Token dengan batas waktu 10 detik tanpa *silent iframe fallback*, menyelaraskan `redirect_uri` dan `logoutParams.returnTo` ke `https://menfess.vz.gay/`, membersihkan parameter OAuth (`?code`/`?state`/`?error`) secara otomatis, memisahkan sinkronisasi `/api/profile` non-blocking, serta menambahkan *watchdog* 8 detik + tombol **Reset Sesi Lokal** di `SsoModal`.
+- **Anti-Cache HTML & Aktivasi Instan PWA Service Worker:** Menerapkan `Cache-Control: no-cache, must-revalidate` untuk dokumen HTML SPA di Worker, mengaktifkan `skipWaiting: true` dan `clientsClaim: true` di Workbox, memastikan `accounts.vz.gay` selalu `NetworkOnly`, serta pembaruan otomatis aman saat Service Worker baru aktif tanpa mengganggu callback OAuth.
+
+---
+
 ## [0.1.0-alpha.8] — 2026-11-29
 
 ### Keamanan & Autentikasi

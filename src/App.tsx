@@ -64,6 +64,7 @@ export default function App() {
     loginWithAuth0,
     signupWithAuth0,
     logoutWithAuth0,
+    resetLocalAuthSession,
     updateProfileHandle,
     addBlockedWord,
     removeBlockedWord,
@@ -384,6 +385,7 @@ export default function App() {
         onLoginAuth0={loginWithAuth0}
         onSignupAuth0={signupWithAuth0}
         onLogoutAuth0={logoutWithAuth0}
+        onResetSession={resetLocalAuthSession}
         onUpdateHandle={updateProfileHandle}
         onOpenMyInbox={(handle) => navigate(`/@${handle}`)}
       />

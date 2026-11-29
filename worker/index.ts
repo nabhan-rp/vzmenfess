@@ -111,6 +111,8 @@ function buildContentSecurityPolicy(env: CloudflareEnv): string {
     "img-src 'self' data: blob: https:",
     `connect-src 'self' https://${auth0Domain} https://support.vz.gay https://challenges.cloudflare.com`,
     `frame-src https://${auth0Domain} https://challenges.cloudflare.com`,
+    "worker-src 'self' blob:",
+    "child-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     `form-action 'self' https://${auth0Domain}`,
@@ -146,7 +148,7 @@ function withSecurityHeaders(
   if (options?.noIndex) {
     headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
   }
-  if (options?.noCachePwa) {
+  if (options?.noCachePwa || options?.isHtmlDocument) {
     headers.set('Cache-Control', 'no-cache, must-revalidate');
   }
   return new Response(response.body, {
