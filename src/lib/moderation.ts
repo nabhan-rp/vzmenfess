@@ -143,11 +143,24 @@ export function isValidHttpUrl(raw: string): boolean {
   if (trimmed.length > 1024) return false;
   try {
     const parsed = new URL(trimmed);
-    return (
-      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-      !parsed.username &&
-      !parsed.password
-    );
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (
+      parsed.protocol !== 'https:' ||
+      Boolean(parsed.username) ||
+      Boolean(parsed.password) ||
+      !host.includes('.') ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.startsWith('[') ||
+      host.includes(':') ||
+      /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+      /^(0x[0-9a-f]+|\d+)$/i.test(host)
+    ) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }

@@ -1,3 +1,4 @@
+import { getAuthHeaders } from './authSession';
 import { evaluateModeration, sanitizeHandleInput } from './moderation';
 import { broadcastSyncEvent, type StorageBackend } from './menfessStore';
 import type {
@@ -130,10 +131,9 @@ export async function loadCustomTriggers(viewerHandle: string | null): Promise<{
   triggers: CustomTrigger[];
   backend: StorageBackend;
 }> {
-  const query = viewerHandle ? `?viewer=${encodeURIComponent(viewerHandle)}` : '';
   try {
-    const res = await fetch(`/api/triggers${query}`, {
-      headers: { Accept: 'application/json' },
+    const res = await fetch('/api/triggers', {
+      headers: await getAuthHeaders({ Accept: 'application/json' }),
     });
     if (res.ok) {
       const contentType = res.headers.get('content-type') || '';
@@ -246,13 +246,12 @@ export async function createCustomTrigger(input: {
   try {
     const res = await fetch('/api/triggers', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         word: check.canonicalWord,
         bangPosition: input.bangPosition,
         usageScope: input.usageScope,
         sharedHandles: cleanShared,
-        ownerHandle: cleanOwner,
       }),
     });
 
@@ -323,13 +322,12 @@ export async function updateCustomTrigger(input: {
   try {
     const res = await fetch('/api/triggers', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         canonicalWord: canonical,
         bangPosition: input.bangPosition,
         usageScope: input.usageScope,
         sharedHandles: cleanShared,
-        ownerHandle: cleanOwner,
       }),
     });
 
@@ -388,10 +386,9 @@ export async function deleteCustomTrigger(input: {
   try {
     const res = await fetch('/api/triggers', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         canonicalWord: canonical,
-        ownerHandle: cleanOwner,
       }),
     });
 

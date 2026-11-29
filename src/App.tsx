@@ -59,8 +59,12 @@ export default function App() {
   const {
     account,
     anonAlias,
-    signIn,
-    signOut,
+    isAuthLoading,
+    authError,
+    loginWithAuth0,
+    signupWithAuth0,
+    logoutWithAuth0,
+    updateProfileHandle,
     addBlockedWord,
     removeBlockedWord,
     setAnonAlias,
@@ -104,11 +108,13 @@ export default function App() {
     setQaMessages(res.messages);
   }, []);
 
+  const activeRoomSlug = route.view === 'rooms' ? route.roomSlug || undefined : undefined;
+
   const refreshRooms = useCallback(async () => {
-    const res = await loadRoomsAndMessages();
+    const res = await loadRoomsAndMessages(activeRoomSlug);
     setRooms(res.rooms);
     setChatMessages(res.messages);
-  }, []);
+  }, [activeRoomSlug]);
 
   const refreshPrivateLinks = useCallback(async () => {
     const res = await loadMyPrivateLinks(viewerHandle);
@@ -372,9 +378,13 @@ export default function App() {
         open={ssoModalOpen}
         lang={lang}
         account={account}
+        isLoading={isAuthLoading}
+        authError={authError}
         onClose={() => setSsoModalOpen(false)}
-        onSignIn={signIn}
-        onSignOut={signOut}
+        onLoginAuth0={loginWithAuth0}
+        onSignupAuth0={signupWithAuth0}
+        onLogoutAuth0={logoutWithAuth0}
+        onUpdateHandle={updateProfileHandle}
         onOpenMyInbox={(handle) => navigate(`/@${handle}`)}
       />
 

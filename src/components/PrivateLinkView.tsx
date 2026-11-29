@@ -187,6 +187,16 @@ export function PrivateLinkView({
     [slug, unlockedPin, account.isAuthenticated, account.username, routePrefix, onReplacePath]
   );
 
+  // Reset transient PIN & error state whenever navigating to a different private link slug
+  useEffect(() => {
+    setUnlockedPin(null);
+    setEnteredPin('');
+    setPinError(null);
+    setManageError(null);
+    setSubmitError(null);
+    setSubmitSuccess(null);
+  }, [slug]);
+
   useEffect(() => {
     setLoading(true);
     void loadView();
@@ -283,8 +293,17 @@ export function PrivateLinkView({
     e.preventDefault();
     setPinError(null);
     if (!enteredPin.trim()) return;
-    const valid = await verifyPrivateLinkPin(slug, enteredPin.trim());
-    if (!valid) {
+    const result = await verifyPrivateLinkPin(slug, enteredPin.trim());
+    if (result.lockedOut) {
+      const mins = Math.max(1, Math.ceil((result.retryAfterSeconds || 900) / 60));
+      setPinError(
+        lang === 'id'
+          ? `Terlalu banyak percobaan PIN salah. Coba lagi dalam ${mins} menit.`
+          : `Too many incorrect PIN attempts. Try again in ${mins} minute(s).`
+      );
+      return;
+    }
+    if (!result.valid) {
       setPinError(
         lang === 'id' ? 'PIN salah. Coba periksa kembali.' : 'Incorrect PIN. Please try again.'
       );
@@ -301,6 +320,15 @@ export function PrivateLinkView({
     setManageError(null);
     if (!manageKeyInput.trim()) return;
     const res = await claimPrivateLinkWithKey(slug, manageKeyInput.trim());
+    if (res.lockedOut) {
+      const mins = Math.max(1, Math.ceil((res.retryAfterSeconds || 900) / 60));
+      setManageError(
+        lang === 'id'
+          ? `Terlalu banyak percobaan Kode Pengelola salah. Coba lagi dalam ${mins} menit.`
+          : `Too many invalid Manage Key attempts. Try again in ${mins} minute(s).`
+      );
+      return;
+    }
     if (!res.valid) {
       setManageError(
         lang === 'id'
@@ -342,8 +370,8 @@ export function PrivateLinkView({
     if (link.moduleType === 'menfess' && mediaUrl.trim() && !isValidHttpUrl(mediaUrl.trim())) {
       setSubmitError(
         lang === 'id'
-          ? 'Tautan gambar harus diawali http:// atau https:// yang valid.'
-          : 'Image URL must be a valid http:// or https:// link.'
+          ? 'Tautan gambar harus berupa URL https:// publik yang valid.'
+          : 'Image URL must be a valid public https:// link.'
       );
       return;
     }
@@ -392,6 +420,30 @@ export function PrivateLinkView({
           lang === 'id'
             ? 'Tautan ini sudah ditutup atau kedaluwarsa.'
             : 'This link is closed or expired.'
+        );
+      } else if (code === 'SLOW_MODE_ACTIVE') {
+        setSubmitError(
+          lang === 'id'
+            ? 'Mode lambat aktif. Tunggu beberapa detik sebelum mengirim lagi.'
+            : 'Slow mode is active. Please wait a few seconds before sending again.'
+        );
+      } else if (code === 'RATE_LIMITED') {
+        setSubmitError(
+          lang === 'id'
+            ? 'Terlalu banyak kiriman dalam waktu singkat. Coba lagi sebentar lagi.'
+            : 'Too many submissions in a short time. Please try again shortly.'
+        );
+      } else if (code === 'PIN_LOCKED_OUT') {
+        setSubmitError(
+          lang === 'id'
+            ? 'Verifikasi PIN dikunci sementara karena terlalu banyak percobaan gagal.'
+            : 'PIN verification is temporarily locked due to too many failed attempts.'
+        );
+      } else if (code === 'INVALID_MEDIA_URL') {
+        setSubmitError(
+          lang === 'id'
+            ? 'Tautan gambar wajib berupa URL https:// publik yang valid.'
+            : 'Image URL must be a valid public https:// link.'
         );
       } else {
         setSubmitError(

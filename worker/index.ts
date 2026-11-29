@@ -1,6 +1,7 @@
 import * as inboxApi from '../functions/api/inbox';
 import * as menfessApi from '../functions/api/menfess';
 import * as privateLinksApi from '../functions/api/private-links';
+import * as profileApi from '../functions/api/profile';
 import * as roomsApi from '../functions/api/rooms';
 import * as triggersApi from '../functions/api/triggers';
 import type { CloudflareEnv, PagesContext, PagesFunction } from '../functions/types';
@@ -10,6 +11,10 @@ type RouteHandlers = Partial<
 >;
 
 const API_ROUTES: Record<string, RouteHandlers> = {
+  '/api/profile': {
+    GET: profileApi.onRequestGet,
+    PATCH: profileApi.onRequestPatch,
+  },
   '/api/menfess': {
     GET: menfessApi.onRequestGet,
     POST: menfessApi.onRequestPost,
@@ -38,6 +43,8 @@ const API_ROUTES: Record<string, RouteHandlers> = {
   },
 };
 
+const MAX_API_BODY_BYTES = 32768;
+
 function isAllowedHost(request: Request, env: CloudflareEnv): boolean {
   const url = new URL(request.url);
   const host = url.hostname.toLowerCase();
@@ -55,6 +62,30 @@ function isAllowedHost(request: Request, env: CloudflareEnv): boolean {
   return false;
 }
 
+function isSameOriginMutationAllowed(request: Request, url: URL): boolean {
+  const secFetchSite = request.headers.get('Sec-Fetch-Site')?.trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return false;
+  }
+
+  const originHeader = request.headers.get('Origin')?.trim();
+  if (originHeader) {
+    try {
+      const originUrl = new URL(originHeader);
+      if (originUrl.hostname.toLowerCase() !== url.hostname.toLowerCase()) {
+        return false;
+      }
+      if (url.protocol === 'https:' && originUrl.protocol !== 'https:') {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function isPrivateLinkPath(pathname: string): boolean {
   const lower = pathname.toLowerCase();
   return /^\/[qmcks]\/.+/.test(lower);
@@ -64,25 +95,53 @@ function isPwaControlAsset(pathname: string): boolean {
   const lower = pathname.toLowerCase();
   return (
     lower === '/sw.js' ||
-    lower === '/registerSW.js'.toLowerCase() ||
+    lower === '/registersw.js' ||
     lower === '/manifest.webmanifest' ||
     lower.startsWith('/workbox-')
   );
 }
 
+function buildContentSecurityPolicy(env: CloudflareEnv): string {
+  const auth0Domain = (env.AUTH0_DOMAIN || 'accounts.vz.gay').trim().toLowerCase();
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: blob: https:",
+    `connect-src 'self' https://${auth0Domain} https://support.vz.gay https://challenges.cloudflare.com`,
+    `frame-src https://${auth0Domain} https://challenges.cloudflare.com`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    `form-action 'self' https://${auth0Domain}`,
+    "object-src 'none'",
+  ].join('; ');
+}
+
 function withSecurityHeaders(
   response: Response,
-  options?: { noIndex?: boolean; noCachePwa?: boolean }
+  env: CloudflareEnv,
+  url: URL,
+  options?: { noIndex?: boolean; noCachePwa?: boolean; isHtmlDocument?: boolean }
 ): Response {
   const headers = new Headers(response.headers);
   if (!headers.has('X-Content-Type-Options')) {
     headers.set('X-Content-Type-Options', 'nosniff');
   }
+  if (!headers.has('X-Frame-Options')) {
+    headers.set('X-Frame-Options', 'DENY');
+  }
   if (!headers.has('Referrer-Policy')) {
     headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   }
   if (!headers.has('Permissions-Policy')) {
-    headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  }
+  if (url.protocol === 'https:' && !headers.has('Strict-Transport-Security')) {
+    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  if (options?.isHtmlDocument && !headers.has('Content-Security-Policy')) {
+    headers.set('Content-Security-Policy', buildContentSecurityPolicy(env));
   }
   if (options?.noIndex) {
     headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
@@ -150,15 +209,30 @@ export default {
     if (normalizedPath.startsWith('/api/')) {
       const route = API_ROUTES[normalizedPath];
       if (!route) {
-        return jsonError('NOT_FOUND', 404);
+        return withSecurityHeaders(jsonError('NOT_FOUND', 404), env, url);
       }
 
       const method = request.method.toUpperCase();
       const handler = route[method as keyof RouteHandlers];
       if (!handler) {
-        return jsonError('METHOD_NOT_ALLOWED', 405, {
-          Allow: Object.keys(route).join(', '),
-        });
+        return withSecurityHeaders(
+          jsonError('METHOD_NOT_ALLOWED', 405, {
+            Allow: Object.keys(route).join(', '),
+          }),
+          env,
+          url
+        );
+      }
+
+      // Enforce Same-Origin CSRF guard & body size pre-check on all mutating API calls
+      if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
+        if (!isSameOriginMutationAllowed(request, url)) {
+          return withSecurityHeaders(jsonError('FORBIDDEN_ORIGIN', 403), env, url);
+        }
+        const contentLength = Number(request.headers.get('Content-Length') || '0');
+        if (Number.isFinite(contentLength) && contentLength > MAX_API_BODY_BYTES) {
+          return withSecurityHeaders(jsonError('PAYLOAD_TOO_LARGE', 413), env, url);
+        }
       }
 
       const context: PagesContext = {
@@ -169,7 +243,7 @@ export default {
       };
 
       const apiResponse = await handler(context);
-      return withSecurityHeaders(apiResponse);
+      return withSecurityHeaders(apiResponse, env, url);
     }
 
     // 2. Static Assets & Single-Page Application fallback via Cloudflare Workers Assets binding
@@ -185,14 +259,16 @@ export default {
           headers: request.headers,
         });
         const spaResponse = await env.ASSETS.fetch(spaRequest);
-        return withSecurityHeaders(spaResponse, {
+        return withSecurityHeaders(spaResponse, env, url, {
           noIndex: isPrivateLinkPath(normalizedPath),
+          isHtmlDocument: true,
         });
       }
 
       const assetResponse = await env.ASSETS.fetch(request);
-      return withSecurityHeaders(assetResponse, {
+      return withSecurityHeaders(assetResponse, env, url, {
         noCachePwa: isPwaControlAsset(normalizedPath),
+        isHtmlDocument: normalizedPath === '/index.html',
       });
     }
 

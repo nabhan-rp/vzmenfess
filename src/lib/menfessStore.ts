@@ -4,6 +4,7 @@ import {
   SEED_QA,
   SEED_ROOMS,
 } from '../data/seedData';
+import { getAuthHeaders } from './authSession';
 import type {
   ChatMessage,
   ChatReplyQuote,
@@ -27,6 +28,22 @@ const KEYS = {
 } as const;
 
 const CHANNEL_NAME = 'vz_menfess_sync_v1';
+
+const FATAL_API_ERRORS = new Set([
+  'TRIGGER_FORBIDDEN',
+  'TRIGGER_NOT_FOUND',
+  'AUDIENCE_HANDLES_REQUIRED',
+  'SAFETY_POLICY_VIOLATION',
+  'RATE_LIMITED',
+  'SLOW_MODE_ACTIVE',
+  'SSO_REQUIRED',
+  'FORBIDDEN',
+  'FORBIDDEN_OWNER_MISMATCH',
+  'INVALID_MEDIA_URL',
+  'ROOM_EXISTS',
+  'ROOM_NOT_FOUND',
+  'PAYLOAD_TOO_LARGE',
+]);
 
 function makeLocalId(prefix: string): string {
   const rand =
@@ -122,24 +139,45 @@ function promoteDueLocalQa(items: QaMessage[]): QaMessage[] {
   return next;
 }
 
-async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null> {
+async function tryApiJson<T>(
+  url: string,
+  init?: RequestInit,
+  options?: { propagateErrors?: boolean }
+): Promise<T | null> {
   try {
+    const headers = await getAuthHeaders({
+      'Content-Type': 'application/json',
+      ...((init?.headers as Record<string, string>) || {}),
+    });
     const res = await fetch(url, {
       ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(init?.headers || {}),
-      },
+      headers,
     });
-    if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return null;
-    const data = (await res.json()) as T & { ok?: boolean; source?: string };
-    if (data && data.ok === true && data.source === 'd1') {
+    const data = (await res.json()) as T & {
+      ok?: boolean;
+      source?: string;
+      error?: string;
+      fallbackRequired?: boolean;
+    };
+    if (res.ok && data && data.ok === true && data.source === 'd1') {
       return data;
     }
+    if (
+      options?.propagateErrors &&
+      !data?.fallbackRequired &&
+      res.status !== 503 &&
+      data?.error &&
+      FATAL_API_ERRORS.has(data.error)
+    ) {
+      throw new Error(data.error);
+    }
     return null;
-  } catch {
+  } catch (err) {
+    if (options?.propagateErrors && err instanceof Error && FATAL_API_ERRORS.has(err.message)) {
+      throw err;
+    }
     return null;
   }
 }
@@ -197,9 +235,8 @@ export async function loadMenfessPosts(viewerHandle: string | null = null): Prom
   posts: MenfessPost[];
   backend: StorageBackend;
 }> {
-  const query = viewerHandle ? `?viewer=${encodeURIComponent(viewerHandle)}` : '';
   const remote = await tryApiJson<{ ok: true; source: 'd1'; posts: MenfessPost[] }>(
-    `/api/menfess${query}`
+    '/api/menfess'
   );
   if (remote) {
     return { posts: remote.posts, backend: 'd1' };
@@ -231,41 +268,16 @@ export async function createMenfessPost(input: {
   audienceHandles?: string[];
   actorHandle?: string | null;
 }): Promise<{ post: MenfessPost; backend: StorageBackend }> {
-  try {
-    const res = await fetch('/api/menfess', {
+  const remote = await tryApiJson<{ ok: true; source: 'd1'; post: MenfessPost }>(
+    '/api/menfess',
+    {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
-    });
-    const contentType = res.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      const data = (await res.json()) as {
-        ok?: boolean;
-        source?: string;
-        post?: MenfessPost;
-        error?: string;
-        fallbackRequired?: boolean;
-      };
-      if (res.ok && data.ok && data.source === 'd1' && data.post) {
-        return { post: data.post, backend: 'd1' };
-      }
-      if (!data.fallbackRequired && res.status !== 503 && data.error) {
-        throw new Error(data.error);
-      }
-    }
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      [
-        'TRIGGER_FORBIDDEN',
-        'TRIGGER_NOT_FOUND',
-        'AUDIENCE_HANDLES_REQUIRED',
-        'SAFETY_POLICY_VIOLATION',
-      ].includes(err.message)
-    ) {
-      throw err;
-    }
-    // Network or D1 unavailable -> fall through to local storage
+    },
+    { propagateErrors: true }
+  );
+  if (remote) {
+    return { post: remote.post, backend: 'd1' };
   }
 
   const isScheduled =
@@ -303,7 +315,17 @@ export async function createMenfessPost(input: {
   return { post, backend: 'local' };
 }
 
-export async function publishScheduledPostNow(postId: string): Promise<MenfessPost[]> {
+export async function publishScheduledPostNow(postId: string): Promise<void> {
+  const remote = await tryApiJson<{ ok: true; source: 'd1' }>(
+    '/api/menfess',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'publish_now', postId }),
+    },
+    { propagateErrors: true }
+  );
+  if (remote) return;
+
   const current = readLocal<MenfessPost[]>(KEYS.posts, SEED_POSTS);
   const next = current.map((p) =>
     p.id === postId
@@ -312,7 +334,6 @@ export async function publishScheduledPostNow(postId: string): Promise<MenfessPo
   );
   writeLocal(KEYS.posts, next);
   broadcastSyncEvent('posts');
-  return next;
 }
 
 export async function likeMenfessPost(postId: string): Promise<void> {
@@ -342,7 +363,8 @@ export async function addMenfessReply(input: {
     {
       method: 'PATCH',
       body: JSON.stringify({ action: 'reply', ...input }),
-    }
+    },
+    { propagateErrors: true }
   );
   if (remote) return remote.reply;
 
@@ -395,7 +417,8 @@ export async function createQaMessage(input: {
     {
       method: 'POST',
       body: JSON.stringify(input),
-    }
+    },
+    { propagateErrors: true }
   );
   if (remote) return remote.message;
 
@@ -427,26 +450,31 @@ export async function createQaMessage(input: {
 
 export async function answerQaMessage(input: {
   id: string;
+  question?: string;
   answer: string;
   actorHandle: string | null;
   crossPostToTimeline: boolean;
 }): Promise<void> {
-  const remote = await tryApiJson<{ ok: true; source: 'd1' }>('/api/inbox', {
-    method: 'PATCH',
-    body: JSON.stringify({
-      action: 'answer',
-      id: input.id,
-      answer: input.answer,
-      actorHandle: input.actorHandle,
-    }),
-  });
+  const remote = await tryApiJson<{ ok: true; source: 'd1' }>(
+    '/api/inbox',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        action: 'answer',
+        id: input.id,
+        answer: input.answer,
+      }),
+    },
+    { propagateErrors: true }
+  );
 
   const current = readLocal<QaMessage[]>(KEYS.qa, SEED_QA);
   const target = current.find((m) => m.id === input.id);
+  const questionText = (input.question || target?.question || '').trim();
 
   let crossPostedId: string | null = null;
-  if (input.crossPostToTimeline && target) {
-    const qaSummary = `Q: "${target.question}"\n\nA: ${input.answer}`;
+  if (input.crossPostToTimeline && questionText) {
+    const qaSummary = `Q: "${questionText}"\n\nA: ${input.answer}`;
     const created = await createMenfessPost({
       mode: input.actorHandle ? 'user_to_anon' : 'anon_to_anon',
       senderHandle: input.actorHandle,
@@ -455,6 +483,7 @@ export async function answerQaMessage(input: {
       body: qaSummary,
       mediaUrl: null,
       scheduledAt: null,
+      actorHandle: input.actorHandle,
     });
     crossPostedId = created.post.id;
   }
@@ -482,10 +511,14 @@ export async function setQaMessageVisibility(input: {
   action: 'hide' | 'restore';
   actorHandle: string | null;
 }): Promise<void> {
-  const remote = await tryApiJson<{ ok: true; source: 'd1' }>('/api/inbox', {
-    method: 'PATCH',
-    body: JSON.stringify(input),
-  });
+  const remote = await tryApiJson<{ ok: true; source: 'd1' }>(
+    '/api/inbox',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ id: input.id, action: input.action }),
+    },
+    { propagateErrors: true }
+  );
   if (remote) return;
 
   const current = readLocal<QaMessage[]>(KEYS.qa, SEED_QA);
@@ -539,8 +572,15 @@ export async function createChatRoom(input: {
     '/api/rooms',
     {
       method: 'POST',
-      body: JSON.stringify({ action: 'create_room', ...input }),
-    }
+      body: JSON.stringify({
+        action: 'create_room',
+        name: input.name,
+        description: input.description,
+        category: 'community',
+        slowModeSeconds: input.slowModeSeconds,
+      }),
+    },
+    { propagateErrors: true }
   );
   if (remote) return remote.room;
 
@@ -556,7 +596,7 @@ export async function createChatRoom(input: {
   const room: ChatRoom = {
     slug: slug || makeLocalId('room'),
     name: slug || makeLocalId('room'),
-    category: input.category,
+    category: 'community',
     description: {
       id: input.description.trim(),
       en: input.description.trim(),
@@ -587,7 +627,8 @@ export async function sendRoomMessage(input: {
     {
       method: 'POST',
       body: JSON.stringify({ action: 'message', ...input }),
-    }
+    },
+    { propagateErrors: true }
   );
   if (remote) return remote.message;
 

@@ -9,6 +9,19 @@ Format catatan perubahan ini mengikuti konvensi [Keep a Changelog](https://keepa
 
 ---
 
+## [0.1.0-alpha.8] — 2026-11-29
+
+### Keamanan & Autentikasi
+- **Integrasi Resmi Auth0 VZ SSO (`accounts.vz.gay`):** Mengintegrasikan `@auth0/auth0-react` (`Auth0Provider` + `useAuth0`) untuk alur Login, Daftar (`screen_hint: "signup"`), dan Logout resmi, dilengkapi verifikasi tanda tangan JWT **RS256 JWKS** di sisi Cloudflare Worker (`/functions/api/_auth.ts`) serta tabel D1 `sso_profiles` (`/api/profile`) untuk pemetaan `@handle` unik yang terikat pada `sub` Auth0.
+- **Penghapusan Jalur Pemalsuan Identitas & IDOR:** Menghapus kepercayaan terhadap parameter `?viewer=`, body `actorHandle`/`ownerHandle`, dan header `X-VZ-Owner-Handle`; menyaring pesan `hidden` dan `scheduled` secara ketat di sisi server (`/api/inbox`, `/api/menfess`, `/api/private-links`), serta menegakkan izin kepemilikan berbasis Auth0 pada seluruh mutasi akun.
+- **Rate Limiting Cloudflare KV, Lockout Brute-Force & PBKDF2 PIN:** Mengaktifkan pembatasan laju permintaan berbasis `MENFESS_KV` di seluruh endpoint tulis dan verifikasi PIN/Manage Key (lockout otomatis 15 menit setelah 5x salah), meningkatkan hashing PIN ke **PBKDF2-SHA256** (100.000 iterasi + salt acak 16-byte + pepper server), serta menghapus kebocoran `itemCount` saat tautan terkunci.
+- **Hardening HTTP, CSRF, CSP & Validasi Input:** Menambahkan pengecekan CSRF *Same-Origin* (`Origin` & `Sec-Fetch-Site`), batas ukuran payload 32 KiB, header `Strict-Transport-Security`, `X-Frame-Options: DENY`, `Content-Security-Policy`, validasi URL gambar **HTTPS publik** (anti-SSRF/host lokal), serta pembersihan `innerHTML` di `LegalPage.tsx`.
+
+### Diperbaiki
+- **7 Bug Fungsional & Skalabilitas:** Menghubungkan tombol **Terbitkan Sekarang** menfess terjadwal ke D1 (`publish_now`), meneruskan teks pertanyaan Q&A saat *cross-post* ke Linimasa, mengganti query ruang obrolan & balasan agar tidak terpotong di 150/400/500 data lama, memvalidasi keberadaan ruang/induk balasan & kuota 25 trigger kustom per akun, mereset state PIN saat berganti slug tautan privat, mengambil teks kutipan `replyTo` secara otoritatif dari D1, serta menegakkan `slow_mode_seconds` dan deduplikasi like/reaksi di server.
+
+---
+
 ## [0.1.0-alpha.7] — 2026-11-28
 
 ### Ditambahkan

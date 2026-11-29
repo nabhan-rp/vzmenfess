@@ -99,7 +99,6 @@ export function ChatRoomsView({
   // Create room form state
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomDesc, setNewRoomDesc] = useState('');
-  const [newRoomCat, setNewRoomCat] = useState<'community' | 'ecosystem'>('community');
   const [newRoomSlow, setNewRoomSlow] = useState(3);
   const [createRoomError, setCreateRoomError] = useState('');
 
@@ -165,19 +164,46 @@ export function ChatRoomsView({
     }
 
     const isAnonymous = !(account.isAuthenticated && useSsoIdentity);
-    await onSendMessage({
-      roomSlug: currentSlug,
-      isAnonymous,
-      authorAlias: isAnonymous ? anonAlias : `@${account.username}`,
-      authorHandle: isAnonymous ? null : account.username,
-      body: maskMildProfanity(trimmed),
-      replyTo: replyTarget,
-    });
+    try {
+      await onSendMessage({
+        roomSlug: currentSlug,
+        isAnonymous,
+        authorAlias: isAnonymous ? anonAlias : `@${account.username}`,
+        authorHandle: isAnonymous ? null : account.username,
+        body: maskMildProfanity(trimmed),
+        replyTo: replyTarget,
+      });
 
-    setDraft('');
-    setReplyTarget(null);
-    if (currentRoom && currentRoom.slowModeSeconds > 0) {
-      setCooldownLeft(currentRoom.slowModeSeconds);
+      setDraft('');
+      setReplyTarget(null);
+      if (currentRoom && currentRoom.slowModeSeconds > 0) {
+        setCooldownLeft(currentRoom.slowModeSeconds);
+      }
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'SLOW_MODE_ACTIVE') {
+        setSendError(
+          lang === 'id'
+            ? 'Mode lambat aktif. Tunggu beberapa detik sebelum mengirim lagi.'
+            : 'Slow mode is active. Please wait a few seconds before sending again.'
+        );
+      } else if (code === 'RATE_LIMITED') {
+        setSendError(
+          lang === 'id'
+            ? 'Terlalu banyak pesan dalam 1 menit. Tunggu sebentar ya.'
+            : 'Too many messages in 1 minute. Please wait a moment.'
+        );
+      } else if (code === 'SSO_REQUIRED') {
+        setSendError(
+          lang === 'id'
+            ? 'Silakan masuk ulang ke VZ SSO untuk mengirim dengan @handle.'
+            : 'Please sign in again with VZ SSO to send using your @handle.'
+        );
+      } else {
+        setSendError(
+          lang === 'id' ? 'Gagal mengirim pesan. Coba lagi.' : 'Failed to send message. Try again.'
+        );
+      }
     }
   };
 
@@ -226,18 +252,39 @@ export function ChatRoomsView({
       return;
     }
 
-    const created = await onCreateRoom({
-      name: slug,
-      description: maskMildProfanity(desc),
-      category: newRoomCat,
-      slowModeSeconds: newRoomSlow,
-      createdBy: account.isAuthenticated ? account.username : 'komunitas',
-    });
+    try {
+      const created = await onCreateRoom({
+        name: slug,
+        description: maskMildProfanity(desc),
+        category: 'community',
+        slowModeSeconds: newRoomSlow,
+        createdBy: account.isAuthenticated ? account.username : 'komunitas',
+      });
 
-    setNewRoomName('');
-    setNewRoomDesc('');
-    setCreateModalOpen(false);
-    onSelectRoom(created.slug);
+      setNewRoomName('');
+      setNewRoomDesc('');
+      setCreateModalOpen(false);
+      onSelectRoom(created.slug);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'ROOM_EXISTS') {
+        setCreateRoomError(
+          lang === 'id'
+            ? `Kanal #${slug} sudah tersedia.`
+            : `Channel #${slug} already exists.`
+        );
+      } else if (code === 'RATE_LIMITED') {
+        setCreateRoomError(
+          lang === 'id'
+            ? 'Batas pembuatan kanal baru tercapai. Coba lagi nanti.'
+            : 'Channel creation rate limit reached. Try again later.'
+        );
+      } else {
+        setCreateRoomError(
+          lang === 'id' ? 'Gagal membuat kanal baru.' : 'Failed to create channel.'
+        );
+      }
+    }
   };
 
   const renderChannelList = () => (
@@ -720,16 +767,9 @@ export function ChatRoomsView({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     {t.roomCategoryLabel}
                   </label>
-                  <select
-                    value={newRoomCat}
-                    onChange={(e) =>
-                      setNewRoomCat(e.target.value as 'community' | 'ecosystem')
-                    }
-                    className="w-full px-3 py-2 text-xs rounded-lg bg-[#FAFAFA] dark:bg-[#0E1117] border border-slate-300 dark:border-[#2A303E] text-slate-900 dark:text-white"
-                  >
-                    <option value="community">{t.catCommunity}</option>
-                    <option value="ecosystem">{t.catEcosystem}</option>
-                  </select>
+                  <div className="w-full px-3 py-2 text-xs rounded-lg bg-slate-100 dark:bg-[#0E1117] border border-slate-200 dark:border-[#2A303E] text-slate-700 dark:text-slate-300">
+                    {t.catCommunity}
+                  </div>
                 </div>
 
                 <div>

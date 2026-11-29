@@ -1,3 +1,4 @@
+import { getAuthHeaders } from './authSession';
 import { broadcastSyncEvent, type StorageBackend } from './menfessStore';
 import type {
   ChatReplyQuote,
@@ -176,18 +177,16 @@ export function removeVaultEntry(slug: string): void {
 
 // ---------- API Helpers ----------
 
-function buildHeaders(opts: {
+async function buildHeaders(opts: {
   manageKey?: string | null;
   pin?: string | null;
-  ownerHandle?: string | null;
   json?: boolean;
-}): Record<string, string> {
-  const headers: Record<string, string> = {};
-  if (opts.json) headers['Content-Type'] = 'application/json';
-  if (opts.manageKey) headers['X-VZ-Manage-Key'] = opts.manageKey;
-  if (opts.pin) headers['X-VZ-Pin'] = opts.pin;
-  if (opts.ownerHandle) headers['X-VZ-Owner-Handle'] = opts.ownerHandle;
-  return headers;
+}): Promise<Record<string, string>> {
+  const base: Record<string, string> = {};
+  if (opts.json) base['Content-Type'] = 'application/json';
+  if (opts.manageKey) base['X-VZ-Manage-Key'] = opts.manageKey;
+  if (opts.pin) base['X-VZ-Pin'] = opts.pin;
+  return getAuthHeaders(base);
 }
 
 // ---------- Store Operations ----------
@@ -215,14 +214,18 @@ export async function createPrivateLink(
   input: CreatePrivateLinkInput
 ): Promise<CreatePrivateLinkResult> {
   const customSlug = input.customSlug ? sanitizeSlugClient(input.customSlug) : '';
-  if (input.customSlug && input.customSlug.trim() && (customSlug.length < 3 || RESERVED_SLUGS.has(customSlug))) {
+  if (
+    input.customSlug &&
+    input.customSlug.trim() &&
+    (customSlug.length < 3 || RESERVED_SLUGS.has(customSlug))
+  ) {
     throw new Error('INVALID_CUSTOM_SLUG');
   }
 
   try {
     const res = await fetch('/api/private-links', {
       method: 'POST',
-      headers: buildHeaders({ ownerHandle: input.ownerHandle, json: true }),
+      headers: await buildHeaders({ json: true }),
       body: JSON.stringify({
         action: 'create_link',
         moduleType: input.moduleType,
@@ -254,7 +257,16 @@ export async function createPrivateLink(
       throw new Error(errData.error || 'CREATE_FAILED');
     }
   } catch (err) {
-    if (err instanceof Error && (err.message === 'SLUG_ALREADY_TAKEN' || err.message === 'INVALID_CUSTOM_SLUG' || err.message === 'SAFETY_POLICY_VIOLATION' || err.message === 'INVALID_PIN_LENGTH')) {
+    if (
+      err instanceof Error &&
+      [
+        'SLUG_ALREADY_TAKEN',
+        'INVALID_CUSTOM_SLUG',
+        'SAFETY_POLICY_VIOLATION',
+        'INVALID_PIN_LENGTH',
+        'RATE_LIMITED',
+      ].includes(err.message)
+    ) {
       throw err;
     }
     // Fall back to local storage
@@ -322,11 +334,11 @@ export async function loadMyPrivateLinks(ownerHandle?: string | null): Promise<{
   const bySlug = new Map<string, PrivateLink>();
   let backend: StorageBackend = 'local';
 
-  // 1. Try D1 SSO vault sync if signed in
+  // 1. Try D1 Auth0 SSO vault sync if signed in
   if (ownerHandle) {
     try {
       const res = await fetch('/api/private-links?scope=vault', {
-        headers: buildHeaders({ ownerHandle }),
+        headers: await buildHeaders({}),
       });
       if (res.ok) {
         const data = (await res.json()) as { ok: boolean; links?: PrivateLink[] };
@@ -350,7 +362,7 @@ export async function loadMyPrivateLinks(ownerHandle?: string | null): Promise<{
         const res = await fetch(
           `/api/private-links?slug=${encodeURIComponent(entry.slug)}`,
           {
-            headers: buildHeaders({ manageKey: entry.manageKey, ownerHandle }),
+            headers: await buildHeaders({ manageKey: entry.manageKey }),
           }
         );
         if (res.ok) {
@@ -415,10 +427,9 @@ export async function loadPrivateLinkView(params: {
     const res = await fetch(
       `/api/private-links?slug=${encodeURIComponent(cleanSlug)}`,
       {
-        headers: buildHeaders({
+        headers: await buildHeaders({
           manageKey: effectiveManageKey,
           pin: params.pin,
-          ownerHandle: params.ownerHandle,
         }),
       }
     );
@@ -441,8 +452,6 @@ export async function loadPrivateLinkView(params: {
           backend: 'd1',
         };
       }
-    } else if (res.status === 404) {
-      // Check local fallback in case created locally before D1 was bound
     }
   } catch {
     // Fall back to local
@@ -477,22 +486,22 @@ export async function loadPrivateLinkView(params: {
     if (pHash === found.pinHash) pinUnlocked = true;
   }
 
-  const allItems = readJson<PrivateLinkItem[]>(LOCAL_KEYS.items, []).filter(
-    (item) => item.linkSlug === found.slug
-  );
-  const count = allItems.filter((item) => !item.isHidden).length;
-  const publicLink = stripSecrets(found, count);
-
   if (!pinUnlocked) {
     return {
       found: true,
-      link: publicLink,
+      link: stripSecrets(found, undefined),
       items: [],
       isOwner: false,
       locked: true,
       backend: 'local',
     };
   }
+
+  const allItems = readJson<PrivateLinkItem[]>(LOCAL_KEYS.items, []).filter(
+    (item) => item.linkSlug === found.slug
+  );
+  const count = allItems.filter((item) => !item.isHidden).length;
+  const publicLink = stripSecrets(found, count);
 
   const nowMs = Date.now();
   const visibleItems = allItems
@@ -518,17 +527,28 @@ export async function loadPrivateLinkView(params: {
   };
 }
 
-export async function verifyPrivateLinkPin(slug: string, pin: string): Promise<boolean> {
+export async function verifyPrivateLinkPin(
+  slug: string,
+  pin: string
+): Promise<{ valid: boolean; lockedOut?: boolean; retryAfterSeconds?: number }> {
   const cleanSlug = sanitizeSlugClient(slug);
   try {
     const res = await fetch('/api/private-links', {
       method: 'POST',
-      headers: buildHeaders({ json: true }),
+      headers: await buildHeaders({ json: true }),
       body: JSON.stringify({ action: 'verify_pin', slug: cleanSlug, pin }),
     });
+    if (res.status === 429) {
+      const errData = (await res.json().catch(() => ({}))) as { retryAfterSeconds?: number };
+      return {
+        valid: false,
+        lockedOut: true,
+        retryAfterSeconds: errData.retryAfterSeconds || 900,
+      };
+    }
     if (res.ok) {
       const data = (await res.json()) as { ok: boolean; valid?: boolean };
-      return Boolean(data.valid);
+      return { valid: Boolean(data.valid) };
     }
   } catch {
     // Fallback
@@ -537,16 +557,21 @@ export async function verifyPrivateLinkPin(slug: string, pin: string): Promise<b
   const found = readJson<StoredPrivateLink[]>(LOCAL_KEYS.links, []).find(
     (l) => l.slug === cleanSlug
   );
-  if (!found) return false;
-  if (!found.pinHash) return true;
+  if (!found) return { valid: false };
+  if (!found.pinHash) return { valid: true };
   const hash = await hashLocal('pin', pin);
-  return hash === found.pinHash;
+  return { valid: hash === found.pinHash };
 }
 
 export async function claimPrivateLinkWithKey(
   slug: string,
   manageKey: string
-): Promise<{ valid: boolean; link?: PrivateLink }> {
+): Promise<{
+  valid: boolean;
+  link?: PrivateLink;
+  lockedOut?: boolean;
+  retryAfterSeconds?: number;
+}> {
   const cleanSlug = sanitizeSlugClient(slug);
   const trimmedKey = manageKey.trim();
   if (!cleanSlug || !trimmedKey) return { valid: false };
@@ -554,13 +579,21 @@ export async function claimPrivateLinkWithKey(
   try {
     const res = await fetch('/api/private-links', {
       method: 'POST',
-      headers: buildHeaders({ json: true }),
+      headers: await buildHeaders({ json: true }),
       body: JSON.stringify({
         action: 'verify_manage_key',
         slug: cleanSlug,
         manageKey: trimmedKey,
       }),
     });
+    if (res.status === 429) {
+      const errData = (await res.json().catch(() => ({}))) as { retryAfterSeconds?: number };
+      return {
+        valid: false,
+        lockedOut: true,
+        retryAfterSeconds: errData.retryAfterSeconds || 900,
+      };
+    }
     if (res.ok) {
       const data = (await res.json()) as { ok: boolean; valid?: boolean; link?: PrivateLink };
       if (data.valid && data.link) {
@@ -616,10 +649,9 @@ export async function submitPrivateLinkItem(input: {
   try {
     const res = await fetch('/api/private-links', {
       method: 'POST',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         manageKey: effectiveManageKey,
         pin: input.pin,
-        ownerHandle: input.ownerHandle,
         json: true,
       }),
       body: JSON.stringify({
@@ -646,7 +678,19 @@ export async function submitPrivateLinkItem(input: {
       throw new Error(errData.error || 'SUBMIT_FAILED');
     }
   } catch (err) {
-    if (err instanceof Error && (err.message === 'LINK_CLOSED_OR_EXPIRED' || err.message === 'PIN_REQUIRED' || err.message === 'SAFETY_POLICY_VIOLATION')) {
+    if (
+      err instanceof Error &&
+      [
+        'LINK_CLOSED_OR_EXPIRED',
+        'PIN_REQUIRED',
+        'PIN_LOCKED_OUT',
+        'SAFETY_POLICY_VIOLATION',
+        'RATE_LIMITED',
+        'SLOW_MODE_ACTIVE',
+        'INVALID_MEDIA_URL',
+        'TRIGGER_FORBIDDEN',
+      ].includes(err.message)
+    ) {
       throw err;
     }
     // Local fallback
@@ -693,7 +737,7 @@ export async function likePrivateLinkItem(params: {
   try {
     const res = await fetch('/api/private-links', {
       method: 'PATCH',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         pin: params.pin,
         manageKey: getVaultManageKey(cleanSlug),
         json: true,
@@ -730,7 +774,7 @@ export async function reactPrivateLinkItem(params: {
   try {
     const res = await fetch('/api/private-links', {
       method: 'PATCH',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         pin: params.pin,
         manageKey: getVaultManageKey(cleanSlug),
         json: true,
@@ -777,9 +821,8 @@ export async function replyPrivateLinkItem(params: {
   try {
     const res = await fetch('/api/private-links', {
       method: 'PATCH',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         manageKey: effectiveManageKey,
-        ownerHandle: params.ownerHandle,
         json: true,
       }),
       body: JSON.stringify({
@@ -829,9 +872,8 @@ export async function togglePrivateItemPublish(params: {
   try {
     const res = await fetch('/api/private-links', {
       method: 'PATCH',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         manageKey: effectiveManageKey,
-        ownerHandle: params.ownerHandle,
         json: true,
       }),
       body: JSON.stringify({
@@ -874,9 +916,8 @@ export async function togglePrivateItemHidden(params: {
   try {
     const res = await fetch('/api/private-links', {
       method: 'PATCH',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         manageKey: effectiveManageKey,
-        ownerHandle: params.ownerHandle,
         json: true,
       }),
       body: JSON.stringify({
@@ -925,9 +966,8 @@ export async function updatePrivateLinkSettings(params: {
   try {
     const res = await fetch('/api/private-links', {
       method: 'PATCH',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         manageKey: effectiveManageKey,
-        ownerHandle: params.ownerHandle,
         json: true,
       }),
       body: JSON.stringify({
@@ -1000,9 +1040,8 @@ export async function deletePrivateLink(params: {
   try {
     const res = await fetch(`/api/private-links?slug=${encodeURIComponent(cleanSlug)}`, {
       method: 'DELETE',
-      headers: buildHeaders({
+      headers: await buildHeaders({
         manageKey: effectiveManageKey,
-        ownerHandle: params.ownerHandle,
       }),
     });
     if (res.ok) {

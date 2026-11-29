@@ -1,10 +1,17 @@
 import type { PagesFunction } from '../types';
+import { resolveAuthUser } from './_auth';
 import {
+  checkAndSetSlowMode,
+  checkRateLimit,
+  claimDedupAction,
+} from './_ratelimit';
+import {
+  ALLOWED_REACTIONS,
   checkServerModeration,
   computeSenderHash,
   createId,
   jsonResponse,
-  sanitizeHandle,
+  readJsonBody,
 } from './_utils';
 
 interface RoomRow {
@@ -75,24 +82,30 @@ export const onRequestGet: PagesFunction = async ({ request, env }) => {
         .all<ChatRow>();
       messageRows = res.results;
     } else if (roomSlug) {
+      // Fetch the LATEST 150 messages in this room, then order chronologically ASC
       const res = await env.DB.prepare(
-        `SELECT id, room_slug, is_anonymous, author_alias, author_handle, body,
-                reply_to_id, reply_to_author, reply_to_excerpt, reactions_json, created_at
-         FROM chat_messages
-         WHERE room_slug = ?
-         ORDER BY created_at ASC
-         LIMIT 150`
+        `SELECT * FROM (
+           SELECT id, room_slug, is_anonymous, author_alias, author_handle, body,
+                  reply_to_id, reply_to_author, reply_to_excerpt, reactions_json, created_at
+           FROM chat_messages
+           WHERE room_slug = ?
+           ORDER BY created_at DESC
+           LIMIT 150
+         ) ORDER BY created_at ASC`
       )
         .bind(roomSlug)
         .all<ChatRow>();
       messageRows = res.results;
     } else {
+      // Fetch the LATEST 250 messages overall, then order chronologically ASC
       const res = await env.DB.prepare(
-        `SELECT id, room_slug, is_anonymous, author_alias, author_handle, body,
-                reply_to_id, reply_to_author, reply_to_excerpt, reactions_json, created_at
-         FROM chat_messages
-         ORDER BY created_at ASC
-         LIMIT 250`
+        `SELECT * FROM (
+           SELECT id, room_slug, is_anonymous, author_alias, author_handle, body,
+                  reply_to_id, reply_to_author, reply_to_excerpt, reactions_json, created_at
+           FROM chat_messages
+           ORDER BY created_at DESC
+           LIMIT 250
+         ) ORDER BY created_at ASC`
       ).all<ChatRow>();
       messageRows = res.results;
     }
@@ -113,7 +126,14 @@ export const onRequestGet: PagesFunction = async ({ request, env }) => {
     const messages = messageRows.map((m) => {
       let reactions: Record<string, number> = {};
       try {
-        reactions = JSON.parse(m.reactions_json) as Record<string, number>;
+        const parsed = JSON.parse(m.reactions_json) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (ALLOWED_REACTIONS.has(k) && typeof v === 'number' && Number.isFinite(v)) {
+              reactions[k] = v;
+            }
+          }
+        }
       } catch {
         reactions = {};
       }
@@ -147,17 +167,28 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
   }
 
-  let payload: Record<string, unknown>;
-  try {
-    payload = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+  const bodyResult = await readJsonBody<Record<string, unknown>>(request, 16384);
+  if (!bodyResult.ok) {
+    return jsonResponse({ ok: false, error: bodyResult.error }, bodyResult.status);
   }
+  const payload = bodyResult.data;
 
+  const auth = await resolveAuthUser(request, env);
+  const senderHash = await computeSenderHash(request, env);
+  const actorKey = auth ? `sub:${auth.sub}` : `ip:${senderHash}`;
   const action = typeof payload.action === 'string' ? payload.action : 'message';
 
   try {
     if (action === 'create_room') {
+      const rl = await checkRateLimit(env, `room_create:${actorKey}`, 3, 3600);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { ok: false, error: 'RATE_LIMITED', retryAfterSeconds: rl.retryAfterSeconds },
+          429,
+          { 'Retry-After': String(rl.retryAfterSeconds) }
+        );
+      }
+
       const slug = sanitizeSlug(payload.name);
       if (!slug) {
         return jsonResponse({ ok: false, error: 'INVALID_ROOM_NAME' }, 400);
@@ -171,9 +202,20 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
         return jsonResponse({ ok: false, error: 'SAFETY_POLICY_VIOLATION' }, 422);
       }
 
-      const category = payload.category === 'ecosystem' ? 'ecosystem' : 'community';
+      const existing = await env.DB.prepare(
+        `SELECT slug FROM chat_rooms WHERE slug = ? LIMIT 1`
+      )
+        .bind(slug)
+        .first<{ slug: string }>();
+
+      if (existing) {
+        return jsonResponse({ ok: false, error: 'ROOM_EXISTS' }, 409);
+      }
+
+      // User-created channels are strictly 'community'; 'ecosystem' is reserved for official seeded rooms
+      const category = 'community';
       const slowMode = Math.min(30, Math.max(0, Number(payload.slowModeSeconds) || 3));
-      const createdBy = sanitizeHandle(payload.createdBy) || 'komunitas';
+      const createdBy = auth ? auth.handle : 'komunitas';
       const createdAt = new Date().toISOString();
 
       await env.DB.prepare(
@@ -202,7 +244,15 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     }
 
     if (action === 'react') {
-      const ALLOWED_REACTIONS = new Set(['👍', '❤️', '🔥', '😂', '🙌', '✨', '👀', '🙏']);
+      const rl = await checkRateLimit(env, `room_react:${actorKey}`, 40, 60);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { ok: false, error: 'RATE_LIMITED', retryAfterSeconds: rl.retryAfterSeconds },
+          429,
+          { 'Retry-After': String(rl.retryAfterSeconds) }
+        );
+      }
+
       const messageId = typeof payload.messageId === 'string' ? payload.messageId.trim() : '';
       const emoji = typeof payload.emoji === 'string' ? payload.emoji.trim() : '';
       if (!messageId || !ALLOWED_REACTIONS.has(emoji)) {
@@ -232,6 +282,16 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
       } catch {
         // Fallback to empty map
       }
+
+      const freshReaction = await claimDedupAction(
+        env,
+        `room_react:${messageId}:${emoji}:${actorKey}`,
+        86400
+      );
+      if (!freshReaction) {
+        return jsonResponse({ ok: true, source: 'd1', reactions, alreadyReacted: true });
+      }
+
       reactions[emoji] = (reactions[emoji] || 0) + 1;
 
       await env.DB.prepare(`UPDATE chat_messages SET reactions_json = ? WHERE id = ?`)
@@ -242,10 +302,46 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     }
 
     // Default: post message
+    const rl = await checkRateLimit(env, `room_msg:${actorKey}`, 25, 60);
+    if (!rl.allowed) {
+      return jsonResponse(
+        { ok: false, error: 'RATE_LIMITED', retryAfterSeconds: rl.retryAfterSeconds },
+        429,
+        { 'Retry-After': String(rl.retryAfterSeconds) }
+      );
+    }
+
     const roomSlug = sanitizeSlug(payload.roomSlug);
     const body = typeof payload.body === 'string' ? payload.body.trim() : '';
     if (!roomSlug || body.length < 1 || body.length > 600) {
       return jsonResponse({ ok: false, error: 'INVALID_MESSAGE' }, 400);
+    }
+
+    const roomRow = await env.DB.prepare(
+      `SELECT slug, slow_mode_seconds FROM chat_rooms WHERE slug = ? LIMIT 1`
+    )
+      .bind(roomSlug)
+      .first<{ slug: string; slow_mode_seconds: number }>();
+
+    if (!roomRow) {
+      return jsonResponse({ ok: false, error: 'ROOM_NOT_FOUND' }, 404);
+    }
+
+    // Enforce room slow-mode server-side via KV
+    if (roomRow.slow_mode_seconds > 0) {
+      const slow = await checkAndSetSlowMode(
+        env,
+        `room:${roomRow.slug}`,
+        actorKey,
+        roomRow.slow_mode_seconds
+      );
+      if (!slow.allowed) {
+        return jsonResponse(
+          { ok: false, error: 'SLOW_MODE_ACTIVE', retryAfterSeconds: slow.retryAfterSeconds },
+          429,
+          { 'Retry-After': String(slow.retryAfterSeconds) }
+        );
+      }
     }
 
     const modCheck = checkServerModeration(body);
@@ -254,24 +350,42 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     }
 
     const requestedNamed = payload.isAnonymous === false;
-    const authorHandle = requestedNamed ? sanitizeHandle(payload.authorHandle) : null;
-    if (requestedNamed && !authorHandle) {
-      return jsonResponse({ ok: false, error: 'AUTHOR_HANDLE_REQUIRED' }, 400);
+    if (requestedNamed && !auth) {
+      return jsonResponse({ ok: false, error: 'SSO_REQUIRED' }, 401);
     }
+    const authorHandle = requestedNamed ? auth!.handle : null;
     const isAnonymous = !requestedNamed;
     const rawAlias = typeof payload.authorAlias === 'string' ? payload.authorAlias.trim() : '';
     const authorAlias = isAnonymous
       ? rawAlias.slice(0, 24) || 'Anon-VZ'
       : `@${authorHandle}`;
 
-    const replyTo =
-      payload.replyTo && typeof payload.replyTo === 'object'
-        ? (payload.replyTo as { id?: string; author?: string; excerpt?: string })
-        : null;
+    // Authoritative quote lookup in D1 within the same room (prevents quote spoofing)
+    let verifiedReplyTo: { id: string; author: string; excerpt: string } | null = null;
+    if (
+      payload.replyTo &&
+      typeof payload.replyTo === 'object' &&
+      typeof (payload.replyTo as { id?: unknown }).id === 'string'
+    ) {
+      const refId = String((payload.replyTo as { id: string }).id).trim().slice(0, 48);
+      if (refId) {
+        const refRow = await env.DB.prepare(
+          `SELECT id, author_alias, body FROM chat_messages WHERE id = ? AND room_slug = ? LIMIT 1`
+        )
+          .bind(refId, roomRow.slug)
+          .first<{ id: string; author_alias: string; body: string }>();
+        if (refRow) {
+          verifiedReplyTo = {
+            id: refRow.id,
+            author: refRow.author_alias.slice(0, 32),
+            excerpt: refRow.body.slice(0, 120),
+          };
+        }
+      }
+    }
 
     const id = createId('msg');
     const createdAt = new Date().toISOString();
-    const senderHash = await computeSenderHash(request, env);
 
     await env.DB.prepare(
       `INSERT INTO chat_messages
@@ -280,15 +394,15 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     )
       .bind(
         id,
-        roomSlug,
+        roomRow.slug,
         isAnonymous ? 1 : 0,
         authorAlias,
         authorHandle,
         senderHash,
         body,
-        replyTo?.id ? String(replyTo.id).slice(0, 48) : null,
-        replyTo?.author ? String(replyTo.author).slice(0, 32) : null,
-        replyTo?.excerpt ? String(replyTo.excerpt).slice(0, 120) : null,
+        verifiedReplyTo?.id ?? null,
+        verifiedReplyTo?.author ?? null,
+        verifiedReplyTo?.excerpt ?? null,
         createdAt
       )
       .run();
@@ -299,18 +413,12 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
         source: 'd1',
         message: {
           id,
-          roomSlug,
+          roomSlug: roomRow.slug,
           isAnonymous,
           authorAlias,
           authorHandle,
           body,
-          replyTo: replyTo?.id
-            ? {
-                id: String(replyTo.id),
-                author: String(replyTo.author || 'Anonim'),
-                excerpt: String(replyTo.excerpt || ''),
-              }
-            : null,
+          replyTo: verifiedReplyTo,
           reactions: {},
           createdAt,
         },

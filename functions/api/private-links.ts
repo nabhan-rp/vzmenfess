@@ -1,5 +1,18 @@
 import type { PagesFunction } from '../types';
 import {
+  computeVerifiedOwnerSsoHashes,
+  resolveAuthUser,
+  type VerifiedAuthUser,
+} from './_auth';
+import {
+  checkAndSetSlowMode,
+  checkRateLimit,
+  checkSecretLockout,
+  claimDedupAction,
+  clearSecretFailures,
+  recordSecretFailure,
+} from './_ratelimit';
+import {
   ALLOWED_PRIVATE_MODULES,
   ALLOWED_REACTIONS,
   ALLOWED_VISIBILITIES,
@@ -10,11 +23,13 @@ import {
   createId,
   generateManageKey,
   generateRandomSlug,
+  hashPinPbkdf2,
   jsonResponse,
+  readJsonBody,
   resolveAuthorizedTrigger,
-  sanitizeHandle,
   sanitizePrivateSlug,
   validateOptionalHttpUrl,
+  verifyPinHash,
 } from './_utils';
 
 interface PrivateLinkRow {
@@ -132,23 +147,64 @@ async function verifyIsOwner(
   row: PrivateLinkRow,
   request: Request,
   env: Parameters<PagesFunction>[0]['env'],
-  explicitManageKey?: string | null,
-  explicitOwnerHandle?: string | null
-): Promise<boolean> {
+  auth: VerifiedAuthUser | null,
+  senderHash: string,
+  explicitManageKey?: string | null
+): Promise<{ isOwner: boolean; lockedOut?: boolean; retryAfterSeconds?: number }> {
+  // 1. Cryptographically verified Auth0 SSO owner check (supports sub-hash + legacy handle-hash)
+  if (auth && row.owner_sso_hash) {
+    const { matchHashes } = await computeVerifiedOwnerSsoHashes(auth, env);
+    for (const candidateHash of matchHashes) {
+      if (constantTimeEqual(candidateHash, row.owner_sso_hash)) {
+        return { isOwner: true };
+      }
+    }
+  }
+
+  // 2. Manage Key check with KV brute-force lockout protection
   const manageKey = (explicitManageKey || request.headers.get('X-VZ-Manage-Key') || '').trim();
   if (manageKey) {
+    const lock = await checkSecretLockout(env, 'manage_key', row.slug, senderHash);
+    if (lock.locked) {
+      return { isOwner: false, lockedOut: true, retryAfterSeconds: lock.retryAfterSeconds };
+    }
     const hash = await computeScopedHash('manage_key', manageKey, env);
-    if (constantTimeEqual(hash, row.manage_key_hash)) return true;
+    if (constantTimeEqual(hash, row.manage_key_hash)) {
+      await clearSecretFailures(env, 'manage_key', row.slug, senderHash);
+      return { isOwner: true };
+    }
+    await recordSecretFailure(env, 'manage_key', row.slug, senderHash);
   }
 
-  const rawHandle = explicitOwnerHandle || request.headers.get('X-VZ-Owner-Handle') || '';
-  const handle = sanitizeHandle(rawHandle);
-  if (handle && row.owner_sso_hash) {
-    const ssoHash = await computeScopedHash('owner_sso', handle, env);
-    if (constantTimeEqual(ssoHash, row.owner_sso_hash)) return true;
+  return { isOwner: false };
+}
+
+async function verifyLinkPinWithLockout(
+  row: PrivateLinkRow,
+  providedPin: string,
+  env: Parameters<PagesFunction>[0]['env'],
+  senderHash: string
+): Promise<{ valid: boolean; lockedOut?: boolean; retryAfterSeconds?: number }> {
+  if (!row.pin_hash) return { valid: true };
+  if (!providedPin.trim()) return { valid: false };
+
+  const lock = await checkSecretLockout(env, 'pin', row.slug, senderHash);
+  if (lock.locked) {
+    return { valid: false, lockedOut: true, retryAfterSeconds: lock.retryAfterSeconds };
   }
 
-  return false;
+  const matched = await verifyPinHash(providedPin, row.pin_hash, env);
+  if (matched) {
+    await clearSecretFailures(env, 'pin', row.slug, senderHash);
+    return { valid: true };
+  }
+
+  const failure = await recordSecretFailure(env, 'pin', row.slug, senderHash);
+  return {
+    valid: false,
+    lockedOut: failure.locked,
+    retryAfterSeconds: failure.retryAfterSeconds,
+  };
 }
 
 export const onRequestGet: PagesFunction = async ({ request, env }) => {
@@ -159,24 +215,25 @@ export const onRequestGet: PagesFunction = async ({ request, env }) => {
   const url = new URL(request.url);
   const slugParam = sanitizePrivateSlug(url.searchParams.get('slug'));
   const scope = url.searchParams.get('scope');
+  const auth = await resolveAuthUser(request, env);
+  const senderHash = await computeSenderHash(request, env);
 
   try {
-    // Vault sync for signed-in VZ SSO owner (hidden one-way hash lookup)
+    // Vault sync for verified Auth0 SSO owner ONLY (never trust unsigned X-VZ-Owner-Handle)
     if (scope === 'vault') {
-      const handle = sanitizeHandle(request.headers.get('X-VZ-Owner-Handle'));
-      if (!handle) {
+      if (!auth) {
         return jsonResponse({ ok: true, source: 'd1', links: [] });
       }
-      const ssoHash = await computeScopedHash('owner_sso', handle, env);
+      const { matchHashes } = await computeVerifiedOwnerSsoHashes(auth, env);
       const { results } = await env.DB.prepare(
         `SELECT l.*,
                 (SELECT COUNT(*) FROM private_link_items i WHERE i.link_slug = l.slug AND i.is_hidden = 0) AS item_count
          FROM private_links l
-         WHERE l.owner_sso_hash = ?
+         WHERE l.owner_sso_hash IN (?, ?)
          ORDER BY l.created_at DESC
          LIMIT 100`
       )
-        .bind(ssoHash)
+        .bind(matchHashes[0], matchHashes[1])
         .all<PrivateLinkRow & { item_count: number }>();
 
       return jsonResponse({
@@ -199,17 +256,51 @@ export const onRequestGet: PagesFunction = async ({ request, env }) => {
       return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
     }
 
-    const isOwner = await verifyIsOwner(row, request, env);
+    const ownerCheck = await verifyIsOwner(row, request, env, auth, senderHash);
+    if (ownerCheck.lockedOut) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'MANAGE_KEY_LOCKED_OUT',
+          retryAfterSeconds: ownerCheck.retryAfterSeconds,
+        },
+        429,
+        { 'Retry-After': String(ownerCheck.retryAfterSeconds || 900) }
+      );
+    }
+
+    const isOwner = ownerCheck.isOwner;
     let pinUnlocked = !row.pin_hash || isOwner;
 
     if (!pinUnlocked) {
       const providedPin = (request.headers.get('X-VZ-Pin') || '').trim();
       if (providedPin) {
-        const providedPinHash = await computeScopedHash('pin', providedPin, env);
-        if (constantTimeEqual(providedPinHash, row.pin_hash)) {
-          pinUnlocked = true;
+        const pinCheck = await verifyLinkPinWithLockout(row, providedPin, env, senderHash);
+        if (pinCheck.lockedOut) {
+          return jsonResponse(
+            {
+              ok: false,
+              error: 'PIN_LOCKED_OUT',
+              retryAfterSeconds: pinCheck.retryAfterSeconds,
+            },
+            429,
+            { 'Retry-After': String(pinCheck.retryAfterSeconds || 900) }
+          );
         }
+        pinUnlocked = pinCheck.valid;
       }
+    }
+
+    // Never expose itemCount when link is PIN-locked
+    if (!pinUnlocked) {
+      return jsonResponse({
+        ok: true,
+        source: 'd1',
+        link: mapPublicLink(row, undefined),
+        isOwner: false,
+        locked: true,
+        items: [],
+      });
     }
 
     const countRow = await env.DB.prepare(
@@ -220,28 +311,28 @@ export const onRequestGet: PagesFunction = async ({ request, env }) => {
 
     const publicLink = mapPublicLink(row, countRow?.cnt ?? 0);
 
-    if (!pinUnlocked) {
-      return jsonResponse({
-        ok: true,
-        source: 'd1',
-        link: publicLink,
-        isOwner: false,
-        locked: true,
-        items: [],
-      });
-    }
+    // Filter hidden items in SQL for non-owners so visible items aren't pushed past LIMIT 200
+    const itemStmt = isOwner
+      ? env.DB.prepare(
+          `SELECT id, link_slug, parent_id, sender_alias, trigger_tag, body, media_url,
+                  owner_reply, owner_replied_at, is_published, is_hidden, scheduled_at,
+                  reply_to_id, reply_to_author, reply_to_excerpt, likes_count, reactions_json, created_at
+           FROM private_link_items
+           WHERE link_slug = ?
+           ORDER BY created_at DESC
+           LIMIT 200`
+        ).bind(row.slug)
+      : env.DB.prepare(
+          `SELECT id, link_slug, parent_id, sender_alias, trigger_tag, body, media_url,
+                  owner_reply, owner_replied_at, is_published, is_hidden, scheduled_at,
+                  reply_to_id, reply_to_author, reply_to_excerpt, likes_count, reactions_json, created_at
+           FROM private_link_items
+           WHERE link_slug = ? AND is_hidden = 0
+           ORDER BY created_at DESC
+           LIMIT 200`
+        ).bind(row.slug);
 
-    const { results: itemRows } = await env.DB.prepare(
-      `SELECT id, link_slug, parent_id, sender_alias, trigger_tag, body, media_url,
-              owner_reply, owner_replied_at, is_published, is_hidden, scheduled_at,
-              reply_to_id, reply_to_author, reply_to_excerpt, likes_count, reactions_json, created_at
-       FROM private_link_items
-       WHERE link_slug = ?
-       ORDER BY created_at DESC
-       LIMIT 200`
-    )
-      .bind(row.slug)
-      .all<PrivateItemRow>();
+    const { results: itemRows } = await itemStmt.all<PrivateItemRow>();
 
     const nowMs = Date.now();
     const visibleItems = itemRows
@@ -275,18 +366,29 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
     return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
   }
 
-  let payload: Record<string, unknown>;
-  try {
-    payload = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+  const bodyResult = await readJsonBody<Record<string, unknown>>(request, 32768);
+  if (!bodyResult.ok) {
+    return jsonResponse({ ok: false, error: bodyResult.error }, bodyResult.status);
   }
+  const payload = bodyResult.data;
 
+  const auth = await resolveAuthUser(request, env);
+  const senderHash = await computeSenderHash(request, env);
+  const actorKey = auth ? `sub:${auth.sub}` : `ip:${senderHash}`;
   const action = typeof payload.action === 'string' ? payload.action : 'create_link';
 
   try {
     // 1. Create a brand new private link
     if (action === 'create_link') {
+      const rl = await checkRateLimit(env, `plink_create:${actorKey}`, 8, 600);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { ok: false, error: 'RATE_LIMITED', retryAfterSeconds: rl.retryAfterSeconds },
+          429,
+          { 'Retry-After': String(rl.retryAfterSeconds) }
+        );
+      }
+
       const moduleType =
         typeof payload.moduleType === 'string' && ALLOWED_PRIVATE_MODULES.has(payload.moduleType)
           ? (payload.moduleType as PrivateLinkRow['module_type'])
@@ -349,18 +451,18 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
       if (rawPin && (rawPin.length < 4 || rawPin.length > 12)) {
         return jsonResponse({ ok: false, error: 'INVALID_PIN_LENGTH' }, 400);
       }
-      const pinHash = rawPin ? await computeScopedHash('pin', rawPin, env) : null;
+      // PBKDF2-SHA256 (100,000 iterations + per-link 16-byte random salt)
+      const pinHash = rawPin ? await hashPinPbkdf2(rawPin, env) : null;
 
       const manageKey = generateManageKey();
       const manageKeyHash = await computeScopedHash('manage_key', manageKey, env);
 
-      // Hidden SSO linkage (never exposed to public/visitors)
-      const ownerHandle = sanitizeHandle(
-        request.headers.get('X-VZ-Owner-Handle') || payload.ownerHandle
-      );
-      const ownerSsoHash = ownerHandle
-        ? await computeScopedHash('owner_sso', ownerHandle, env)
-        : null;
+      // Hidden verified Auth0 SSO linkage (never exposed to public/visitors)
+      let ownerSsoHash: string | null = null;
+      if (auth) {
+        const { primaryHash } = await computeVerifiedOwnerSsoHashes(auth, env);
+        ownerSsoHash = primaryHash;
+      }
 
       const expiresAt = computeExpiresAt(payload.expiresIn);
       const slowModeSeconds = Math.min(30, Math.max(0, Number(payload.slowModeSeconds) || 3));
@@ -414,6 +516,15 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
 
     // 2. Submit an item (Q&A message, Private Menfess post/reply, Private Chat message, Card prompt response)
     if (action === 'submit_item') {
+      const rl = await checkRateLimit(env, `plink_submit:${actorKey}`, 15, 60);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { ok: false, error: 'RATE_LIMITED', retryAfterSeconds: rl.retryAfterSeconds },
+          429,
+          { 'Retry-After': String(rl.retryAfterSeconds) }
+        );
+      }
+
       const slug = sanitizePrivateSlug(payload.slug);
       if (!slug) {
         return jsonResponse({ ok: false, error: 'SLUG_REQUIRED' }, 400);
@@ -429,17 +540,56 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
         return jsonResponse({ ok: false, error: 'LINK_CLOSED_OR_EXPIRED' }, 403);
       }
 
-      const isOwner = await verifyIsOwner(row, request, env);
+      const ownerCheck = await verifyIsOwner(row, request, env, auth, senderHash);
+      if (ownerCheck.lockedOut) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'MANAGE_KEY_LOCKED_OUT',
+            retryAfterSeconds: ownerCheck.retryAfterSeconds,
+          },
+          429,
+          { 'Retry-After': String(ownerCheck.retryAfterSeconds || 900) }
+        );
+      }
+      const isOwner = ownerCheck.isOwner;
+
       if (row.pin_hash && !isOwner) {
         const providedPin = (
           request.headers.get('X-VZ-Pin') ||
           (typeof payload.pin === 'string' ? payload.pin : '')
         ).trim();
-        const providedHash = providedPin
-          ? await computeScopedHash('pin', providedPin, env)
-          : '';
-        if (!constantTimeEqual(providedHash, row.pin_hash)) {
+        const pinCheck = await verifyLinkPinWithLockout(row, providedPin, env, senderHash);
+        if (pinCheck.lockedOut) {
+          return jsonResponse(
+            {
+              ok: false,
+              error: 'PIN_LOCKED_OUT',
+              retryAfterSeconds: pinCheck.retryAfterSeconds,
+            },
+            429,
+            { 'Retry-After': String(pinCheck.retryAfterSeconds || 900) }
+          );
+        }
+        if (!pinCheck.valid) {
           return jsonResponse({ ok: false, error: 'PIN_REQUIRED' }, 403);
+        }
+      }
+
+      // Enforce server-side slow-mode for non-owner chat/submissions
+      if (!isOwner && row.slow_mode_seconds > 0) {
+        const slow = await checkAndSetSlowMode(
+          env,
+          `plink:${row.slug}`,
+          actorKey,
+          row.slow_mode_seconds
+        );
+        if (!slow.allowed) {
+          return jsonResponse(
+            { ok: false, error: 'SLOW_MODE_ACTIVE', retryAfterSeconds: slow.retryAfterSeconds },
+            429,
+            { 'Retry-After': String(slow.retryAfterSeconds) }
+          );
         }
       }
 
@@ -460,8 +610,11 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
 
       let triggerTag: string | null = null;
       if (typeof payload.triggerTag === 'string' && payload.triggerTag.trim()) {
-        const actorHandle = sanitizeHandle(payload.ownerHandle ?? payload.actorHandle);
-        const resolved = await resolveAuthorizedTrigger(env, payload.triggerTag, actorHandle);
+        const resolved = await resolveAuthorizedTrigger(
+          env,
+          payload.triggerTag,
+          auth?.handle || null
+        );
         if (!resolved.allowed) {
           return jsonResponse(
             { ok: false, error: resolved.reason || 'TRIGGER_FORBIDDEN' },
@@ -475,27 +628,55 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
         typeof payload.senderAlias === 'string' ? payload.senderAlias.trim() : '';
       const senderAlias = senderAliasRaw.slice(0, 24) || 'Anonim';
 
-      const parentId =
-        typeof payload.parentId === 'string' && payload.parentId.trim()
-          ? payload.parentId.trim().slice(0, 48)
-          : null;
+      // Verify parentId belongs to this exact link_slug
+      let parentId: string | null = null;
+      if (typeof payload.parentId === 'string' && payload.parentId.trim()) {
+        const candidateParent = payload.parentId.trim().slice(0, 48);
+        const parentRow = await env.DB.prepare(
+          `SELECT id FROM private_link_items WHERE id = ? AND link_slug = ? AND is_hidden = 0 LIMIT 1`
+        )
+          .bind(candidateParent, row.slug)
+          .first<{ id: string }>();
+        if (!parentRow) {
+          return jsonResponse({ ok: false, error: 'INVALID_PARENT_ITEM' }, 400);
+        }
+        parentId = parentRow.id;
+      }
 
       let scheduledAt: string | null = null;
       if (typeof payload.scheduledAt === 'string' && payload.scheduledAt.trim()) {
-        const parsed = new Date(payload.scheduledAt);
-        if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > Date.now() + 30_000) {
-          scheduledAt = parsed.toISOString();
+        const parsedDate = new Date(payload.scheduledAt);
+        if (!Number.isNaN(parsedDate.getTime()) && parsedDate.getTime() > Date.now() + 30_000) {
+          scheduledAt = parsedDate.toISOString();
         }
       }
 
-      const replyTo =
-        payload.replyTo && typeof payload.replyTo === 'object'
-          ? (payload.replyTo as { id?: string; author?: string; excerpt?: string })
-          : null;
+      // Authoritative replyTo quote lookup in D1 (prevents spoofed quote author/excerpt)
+      let verifiedReplyTo: { id: string; author: string; excerpt: string } | null = null;
+      if (
+        payload.replyTo &&
+        typeof payload.replyTo === 'object' &&
+        typeof (payload.replyTo as { id?: unknown }).id === 'string'
+      ) {
+        const refId = String((payload.replyTo as { id: string }).id).trim().slice(0, 48);
+        if (refId) {
+          const refRow = await env.DB.prepare(
+            `SELECT id, sender_alias, body FROM private_link_items WHERE id = ? AND link_slug = ? AND is_hidden = 0 LIMIT 1`
+          )
+            .bind(refId, row.slug)
+            .first<{ id: string; sender_alias: string; body: string }>();
+          if (refRow) {
+            verifiedReplyTo = {
+              id: refRow.id,
+              author: refRow.sender_alias.slice(0, 32),
+              excerpt: refRow.body.slice(0, 120),
+            };
+          }
+        }
+      }
 
       const id = createId('pli');
       const createdAt = new Date().toISOString();
-      const senderHash = await computeSenderHash(request, env);
       const isPublished = row.visibility === 'link_holders' ? 1 : 0;
 
       await env.DB.prepare(
@@ -514,9 +695,9 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
           mediaUrl,
           isPublished,
           scheduledAt,
-          replyTo?.id ? String(replyTo.id).slice(0, 48) : null,
-          replyTo?.author ? String(replyTo.author).slice(0, 32) : null,
-          replyTo?.excerpt ? String(replyTo.excerpt).slice(0, 120) : null,
+          verifiedReplyTo?.id ?? null,
+          verifiedReplyTo?.author ?? null,
+          verifiedReplyTo?.excerpt ?? null,
           createdAt
         )
         .run();
@@ -538,13 +719,7 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
             isPublished: isPublished === 1,
             isHidden: false,
             scheduledAt,
-            replyTo: replyTo?.id
-              ? {
-                  id: String(replyTo.id).slice(0, 48),
-                  author: String(replyTo.author || 'Anonim').slice(0, 32),
-                  excerpt: String(replyTo.excerpt || '').slice(0, 120),
-                }
-              : null,
+            replyTo: verifiedReplyTo,
             likesCount: 0,
             reactions: {},
             createdAt,
@@ -554,41 +729,91 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
       );
     }
 
-    // 3. Verify PIN explicitly
+    // 3. Verify PIN explicitly (with KV brute-force lockout)
     if (action === 'verify_pin') {
       const slug = sanitizePrivateSlug(payload.slug);
       const pin = typeof payload.pin === 'string' ? payload.pin.trim() : '';
       if (!slug || !pin) {
         return jsonResponse({ ok: false, error: 'PIN_REQUIRED' }, 400);
       }
-      const row = await env.DB.prepare(`SELECT pin_hash FROM private_links WHERE slug = ?`)
-        .bind(slug)
-        .first<{ pin_hash: string | null }>();
-      if (!row) {
-        return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
-      }
-      if (!row.pin_hash) {
-        return jsonResponse({ ok: true, valid: true });
-      }
-      const pinHash = await computeScopedHash('pin', pin, env);
-      return jsonResponse({ ok: true, valid: constantTimeEqual(pinHash, row.pin_hash) });
-    }
 
-    // 4. Verify Manage Key explicitly
-    if (action === 'verify_manage_key') {
-      const slug = sanitizePrivateSlug(payload.slug);
-      const manageKey = typeof payload.manageKey === 'string' ? payload.manageKey.trim() : '';
-      if (!slug || !manageKey) {
-        return jsonResponse({ ok: false, error: 'MANAGE_KEY_REQUIRED' }, 400);
+      const lock = await checkSecretLockout(env, 'pin', slug, senderHash);
+      if (lock.locked) {
+        return jsonResponse(
+          { ok: false, error: 'PIN_LOCKED_OUT', retryAfterSeconds: lock.retryAfterSeconds },
+          429,
+          { 'Retry-After': String(lock.retryAfterSeconds) }
+        );
       }
+
       const row = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
         .bind(slug)
         .first<PrivateLinkRow>();
       if (!row) {
         return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
       }
+      if (!row.pin_hash) {
+        return jsonResponse({ ok: true, valid: true });
+      }
+
+      const check = await verifyLinkPinWithLockout(row, pin, env, senderHash);
+      if (check.lockedOut) {
+        return jsonResponse(
+          { ok: false, error: 'PIN_LOCKED_OUT', retryAfterSeconds: check.retryAfterSeconds },
+          429,
+          { 'Retry-After': String(check.retryAfterSeconds || 900) }
+        );
+      }
+      return jsonResponse({ ok: true, valid: check.valid });
+    }
+
+    // 4. Verify Manage Key explicitly (with KV brute-force lockout)
+    if (action === 'verify_manage_key') {
+      const slug = sanitizePrivateSlug(payload.slug);
+      const manageKey = typeof payload.manageKey === 'string' ? payload.manageKey.trim() : '';
+      if (!slug || !manageKey) {
+        return jsonResponse({ ok: false, error: 'MANAGE_KEY_REQUIRED' }, 400);
+      }
+
+      const lock = await checkSecretLockout(env, 'manage_key', slug, senderHash);
+      if (lock.locked) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'MANAGE_KEY_LOCKED_OUT',
+            retryAfterSeconds: lock.retryAfterSeconds,
+          },
+          429,
+          { 'Retry-After': String(lock.retryAfterSeconds) }
+        );
+      }
+
+      const row = await env.DB.prepare(`SELECT * FROM private_links WHERE slug = ?`)
+        .bind(slug)
+        .first<PrivateLinkRow>();
+      if (!row) {
+        return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
+      }
+
       const hash = await computeScopedHash('manage_key', manageKey, env);
       const valid = constantTimeEqual(hash, row.manage_key_hash);
+      if (valid) {
+        await clearSecretFailures(env, 'manage_key', slug, senderHash);
+      } else {
+        const failure = await recordSecretFailure(env, 'manage_key', slug, senderHash);
+        if (failure.locked) {
+          return jsonResponse(
+            {
+              ok: false,
+              error: 'MANAGE_KEY_LOCKED_OUT',
+              retryAfterSeconds: failure.retryAfterSeconds,
+            },
+            429,
+            { 'Retry-After': String(failure.retryAfterSeconds) }
+          );
+        }
+      }
+
       return jsonResponse({
         ok: true,
         valid,
@@ -607,11 +832,23 @@ export const onRequestPatch: PagesFunction = async ({ request, env }) => {
     return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
   }
 
-  let payload: Record<string, unknown>;
-  try {
-    payload = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return jsonResponse({ ok: false, error: 'INVALID_JSON' }, 400);
+  const bodyResult = await readJsonBody<Record<string, unknown>>(request, 16384);
+  if (!bodyResult.ok) {
+    return jsonResponse({ ok: false, error: bodyResult.error }, bodyResult.status);
+  }
+  const payload = bodyResult.data;
+
+  const auth = await resolveAuthUser(request, env);
+  const senderHash = await computeSenderHash(request, env);
+  const actorKey = auth ? `sub:${auth.sub}` : `ip:${senderHash}`;
+
+  const rl = await checkRateLimit(env, `plink_patch:${actorKey}`, 30, 60);
+  if (!rl.allowed) {
+    return jsonResponse(
+      { ok: false, error: 'RATE_LIMITED', retryAfterSeconds: rl.retryAfterSeconds },
+      429,
+      { 'Retry-After': String(rl.retryAfterSeconds) }
+    );
   }
 
   const slug = sanitizePrivateSlug(payload.slug);
@@ -628,15 +865,32 @@ export const onRequestPatch: PagesFunction = async ({ request, env }) => {
       return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
     }
 
-    // Visitor-permitted engagement actions (PIN-checked if link has PIN)
+    // Visitor-permitted engagement actions (PIN-checked with lockout if link has PIN)
     if (action === 'like_item' || action === 'react_item') {
-      const isOwner = await verifyIsOwner(row, request, env);
-      if (row.pin_hash && !isOwner) {
+      const ownerCheck = await verifyIsOwner(row, request, env, auth, senderHash);
+      if (ownerCheck.lockedOut) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'MANAGE_KEY_LOCKED_OUT',
+            retryAfterSeconds: ownerCheck.retryAfterSeconds,
+          },
+          429,
+          { 'Retry-After': String(ownerCheck.retryAfterSeconds || 900) }
+        );
+      }
+
+      if (row.pin_hash && !ownerCheck.isOwner) {
         const providedPin = (request.headers.get('X-VZ-Pin') || '').trim();
-        const providedHash = providedPin
-          ? await computeScopedHash('pin', providedPin, env)
-          : '';
-        if (!constantTimeEqual(providedHash, row.pin_hash)) {
+        const pinCheck = await verifyLinkPinWithLockout(row, providedPin, env, senderHash);
+        if (pinCheck.lockedOut) {
+          return jsonResponse(
+            { ok: false, error: 'PIN_LOCKED_OUT', retryAfterSeconds: pinCheck.retryAfterSeconds },
+            429,
+            { 'Retry-After': String(pinCheck.retryAfterSeconds || 900) }
+          );
+        }
+        if (!pinCheck.valid) {
           return jsonResponse({ ok: false, error: 'PIN_REQUIRED' }, 403);
         }
       }
@@ -647,8 +901,12 @@ export const onRequestPatch: PagesFunction = async ({ request, env }) => {
       }
 
       if (action === 'like_item') {
+        const freshLike = await claimDedupAction(env, `pli_like:${slug}:${itemId}:${actorKey}`, 86400);
+        if (!freshLike) {
+          return jsonResponse({ ok: true, source: 'd1', alreadyLiked: true });
+        }
         await env.DB.prepare(
-          `UPDATE private_link_items SET likes_count = likes_count + 1 WHERE id = ? AND link_slug = ?`
+          `UPDATE private_link_items SET likes_count = likes_count + 1 WHERE id = ? AND link_slug = ? AND is_hidden = 0`
         )
           .bind(itemId, slug)
           .run();
@@ -659,14 +917,16 @@ export const onRequestPatch: PagesFunction = async ({ request, env }) => {
       if (!ALLOWED_REACTIONS.has(emoji)) {
         return jsonResponse({ ok: false, error: 'INVALID_REACTION' }, 400);
       }
+
       const itemRow = await env.DB.prepare(
-        `SELECT reactions_json FROM private_link_items WHERE id = ? AND link_slug = ?`
+        `SELECT reactions_json FROM private_link_items WHERE id = ? AND link_slug = ? AND is_hidden = 0`
       )
         .bind(itemId, slug)
         .first<{ reactions_json: string }>();
       if (!itemRow) {
         return jsonResponse({ ok: false, error: 'ITEM_NOT_FOUND' }, 404);
       }
+
       const reactions: Record<string, number> = Object.create(null);
       try {
         const parsed = JSON.parse(itemRow.reactions_json) as Record<string, unknown>;
@@ -680,6 +940,16 @@ export const onRequestPatch: PagesFunction = async ({ request, env }) => {
       } catch {
         // Fallback empty
       }
+
+      const freshReaction = await claimDedupAction(
+        env,
+        `pli_react:${slug}:${itemId}:${emoji}:${actorKey}`,
+        86400
+      );
+      if (!freshReaction) {
+        return jsonResponse({ ok: true, source: 'd1', reactions, alreadyReacted: true });
+      }
+
       reactions[emoji] = (reactions[emoji] || 0) + 1;
 
       await env.DB.prepare(
@@ -690,14 +960,27 @@ export const onRequestPatch: PagesFunction = async ({ request, env }) => {
       return jsonResponse({ ok: true, source: 'd1', reactions });
     }
 
-    // All remaining PATCH actions require Owner authorization (Manage Key OR hidden SSO owner hash)
-    const isOwner = await verifyIsOwner(
+    // All remaining PATCH actions require Owner authorization (Manage Key OR verified Auth0 SSO hash)
+    const ownerCheck = await verifyIsOwner(
       row,
       request,
       env,
+      auth,
+      senderHash,
       typeof payload.manageKey === 'string' ? payload.manageKey : null
     );
-    if (!isOwner) {
+    if (ownerCheck.lockedOut) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'MANAGE_KEY_LOCKED_OUT',
+          retryAfterSeconds: ownerCheck.retryAfterSeconds,
+        },
+        429,
+        { 'Retry-After': String(ownerCheck.retryAfterSeconds || 900) }
+      );
+    }
+    if (!ownerCheck.isOwner) {
       return jsonResponse({ ok: false, error: 'FORBIDDEN_OWNER_REQUIRED' }, 403);
     }
 
@@ -773,7 +1056,7 @@ export const onRequestPatch: PagesFunction = async ({ request, env }) => {
         if (trimmedPin.length < 4 || trimmedPin.length > 12) {
           return jsonResponse({ ok: false, error: 'INVALID_PIN_LENGTH' }, 400);
         }
-        nextPinHash = await computeScopedHash('pin', trimmedPin, env);
+        nextPinHash = await hashPinPbkdf2(trimmedPin, env);
       }
 
       let nextExpiresAt = row.expires_at;
@@ -825,6 +1108,19 @@ export const onRequestDelete: PagesFunction = async ({ request, env }) => {
     return jsonResponse({ ok: false, fallbackRequired: true, reason: 'D1_NOT_BOUND' }, 503);
   }
 
+  const auth = await resolveAuthUser(request, env);
+  const senderHash = await computeSenderHash(request, env);
+  const actorKey = auth ? `sub:${auth.sub}` : `ip:${senderHash}`;
+
+  const rl = await checkRateLimit(env, `plink_delete:${actorKey}`, 10, 300);
+  if (!rl.allowed) {
+    return jsonResponse(
+      { ok: false, error: 'RATE_LIMITED', retryAfterSeconds: rl.retryAfterSeconds },
+      429,
+      { 'Retry-After': String(rl.retryAfterSeconds) }
+    );
+  }
+
   const url = new URL(request.url);
   const slug = sanitizePrivateSlug(url.searchParams.get('slug'));
   if (!slug) {
@@ -839,8 +1135,19 @@ export const onRequestDelete: PagesFunction = async ({ request, env }) => {
       return jsonResponse({ ok: false, error: 'NOT_FOUND' }, 404);
     }
 
-    const isOwner = await verifyIsOwner(row, request, env);
-    if (!isOwner) {
+    const ownerCheck = await verifyIsOwner(row, request, env, auth, senderHash);
+    if (ownerCheck.lockedOut) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'MANAGE_KEY_LOCKED_OUT',
+          retryAfterSeconds: ownerCheck.retryAfterSeconds,
+        },
+        429,
+        { 'Retry-After': String(ownerCheck.retryAfterSeconds || 900) }
+      );
+    }
+    if (!ownerCheck.isOwner) {
       return jsonResponse({ ok: false, error: 'FORBIDDEN_OWNER_REQUIRED' }, 403);
     }
 

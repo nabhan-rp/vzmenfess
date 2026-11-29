@@ -17,6 +17,7 @@ export interface D1Database {
 export interface KVNamespace {
   get(key: string, type?: 'text' | 'json'): Promise<unknown>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete?(key: string): Promise<void>;
 }
 
 export interface R2ObjectBody {
@@ -42,6 +43,8 @@ export interface CloudflareEnv {
   APP_DOMAIN?: string;
   PARENT_PORTAL_DOMAIN?: string;
   AUTH0_DOMAIN?: string;
+  AUTH0_CLIENT_ID?: string;
+  AUTH0_AUDIENCE?: string;
   ACCOUNT_DASHBOARD_URL?: string;
   SPONSOR_DOMAIN?: string;
   SENDER_HASH_SALT?: string;

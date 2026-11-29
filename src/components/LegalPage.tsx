@@ -367,7 +367,7 @@ export function LegalPage({ lang, activeTab, onNavigate, prefill }: LegalPagePro
       turnstileWidgetIdRef.current = null;
     }
 
-    turnstileContainerRef.current.innerHTML = '';
+    turnstileContainerRef.current.replaceChildren();
     const isDark = document.documentElement.classList.contains('dark');
 
     try {

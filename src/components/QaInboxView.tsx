@@ -49,6 +49,7 @@ interface QaInboxViewProps {
   }) => Promise<void>;
   onAnswerQa: (input: {
     id: string;
+    question: string;
     answer: string;
     actorHandle: string | null;
     crossPostToTimeline: boolean;
@@ -304,6 +305,7 @@ export function QaInboxView({
 
     await onAnswerQa({
       id: msg.id,
+      question: msg.question,
       answer: maskMildProfanity(raw),
       actorHandle: account.isAuthenticated ? account.username : null,
       crossPostToTimeline: Boolean(crossPostFlags[msg.id]),

@@ -24,22 +24,131 @@ const SEVERE_BLOCKED_PATTERNS = [
   /\b(anjing\s*bangsat|babi\s*kau|faggot|tranny|nigger|kafir\s*laknat)\b/i,
 ];
 
-export function jsonResponse(data: unknown, status = 200): Response {
+export function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
+      ...(extraHeaders || {}),
     },
   });
 }
 
+export async function readJsonBody<T = Record<string, unknown>>(
+  request: Request,
+  maxBytes = 32768
+): Promise<
+  | { ok: true; data: T }
+  | { ok: false; status: number; error: 'PAYLOAD_TOO_LARGE' | 'INVALID_JSON' }
+> {
+  const contentLengthHeader = request.headers.get('Content-Length');
+  if (contentLengthHeader) {
+    const parsedLength = Number(contentLengthHeader);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      return { ok: false, status: 413, error: 'PAYLOAD_TOO_LARGE' };
+    }
+  }
+
+  let rawText = '';
+  try {
+    rawText = await request.text();
+  } catch {
+    return { ok: false, status: 400, error: 'INVALID_JSON' };
+  }
+
+  const byteLength = new TextEncoder().encode(rawText).byteLength;
+  if (byteLength > maxBytes) {
+    return { ok: false, status: 413, error: 'PAYLOAD_TOO_LARGE' };
+  }
+
+  if (!rawText.trim()) {
+    return { ok: true, data: {} as T };
+  }
+
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, status: 400, error: 'INVALID_JSON' };
+    }
+    return { ok: true, data: parsed as T };
+  } catch {
+    return { ok: false, status: 400, error: 'INVALID_JSON' };
+  }
+}
+
+export const RESERVED_HANDLES = new Set([
+  'admin',
+  'administrator',
+  'system',
+  'root',
+  'support',
+  'moderator',
+  'moderasi',
+  'official',
+  'vz',
+  'vzgay',
+  'vzmenfess',
+  'menfess',
+  'anonim',
+  'anonymous',
+  'guest',
+  'null',
+  'undefined',
+  'api',
+  'legal',
+  'abuse',
+  'privacy',
+  'terms',
+]);
+
 export function sanitizeHandle(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const cleaned = raw.trim().replace(/^@+/, '').toLowerCase();
-  if (!cleaned || cleaned.length > 32) return null;
+  if (!cleaned || cleaned.length < 2 || cleaned.length > 32) return null;
   if (!/^[a-z0-9._-]+$/.test(cleaned)) return null;
+  if (!/[a-z0-9]/.test(cleaned)) return null;
   return cleaned;
+}
+
+export function isReservedHandle(handle: string): boolean {
+  return RESERVED_HANDLES.has(handle.trim().toLowerCase());
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.$/, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) {
+    return true;
+  }
+
+  // Block IPv6 literals ([::1], [fc00::], [fe80::], etc.)
+  if (host.startsWith('[') || host.includes(':')) {
+    return true;
+  }
+
+  // Block bare IPv4 literals (private, loopback, link-local, carrier-grade NAT, metadata)
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    return true;
+  }
+
+  // Require at least one dot for a public domain name
+  if (!host.includes('.')) {
+    return true;
+  }
+
+  return false;
 }
 
 export function validateOptionalHttpUrl(raw: unknown): string | null {
@@ -50,9 +159,10 @@ export function validateOptionalHttpUrl(raw: unknown): string | null {
   try {
     const parsed = new URL(trimmed);
     if (
-      (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+      parsed.protocol !== 'https:' ||
       Boolean(parsed.username) ||
-      Boolean(parsed.password)
+      Boolean(parsed.password) ||
+      isBlockedHostname(parsed.hostname)
     ) {
       return null;
     }
@@ -164,6 +274,99 @@ export async function computeScopedHash(
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+export async function computeOwnerSsoHashes(
+  auth: { sub: string; handle: string },
+  env: CloudflareEnv
+): Promise<{ primaryHash: string; legacyHandleHash: string }> {
+  const primaryHash = await computeScopedHash('owner_sso', `sub:${auth.sub}`, env);
+  const legacyHandleHash = await computeScopedHash('owner_sso', auth.handle.toLowerCase(), env);
+  return { primaryHash, legacyHandleHash };
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
+  if (!hex || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) return null;
+  const out = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+const PIN_PBKDF2_ITERATIONS = 100000;
+
+export async function hashPinPbkdf2(pin: string, env: CloudflareEnv): Promise<string> {
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  const pepper = env.SENDER_HASH_SALT || 'vz-menfess-ephemeral-salt';
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(`${pin.trim()}:${pepper}`),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: PIN_PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2_v1$${bytesToHex(saltBytes)}$${bytesToHex(new Uint8Array(derived))}`;
+}
+
+export async function verifyPinHash(
+  pin: string,
+  storedHash: string | null | undefined,
+  env: CloudflareEnv
+): Promise<boolean> {
+  if (!storedHash || !pin) return false;
+  const trimmedPin = pin.trim();
+  if (!trimmedPin) return false;
+
+  if (storedHash.startsWith('pbkdf2_v1$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3) return false;
+    const saltBytes = hexToBytes(parts[1]);
+    const expectedHex = parts[2];
+    if (!saltBytes || !expectedHex) return false;
+
+    const pepper = env.SENDER_HASH_SALT || 'vz-menfess-ephemeral-salt';
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(`${trimmedPin}:${pepper}`),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+    const derived = await crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: saltBytes,
+        iterations: PIN_PBKDF2_ITERATIONS,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      256
+    );
+    const derivedHex = bytesToHex(new Uint8Array(derived));
+    return constantTimeEqual(derivedHex, expectedHex);
+  }
+
+  // Backward-compatible verification for pre-PBKDF2 links
+  const legacyHash = await computeScopedHash('pin', trimmedPin, env);
+  return constantTimeEqual(legacyHash, storedHash);
 }
 
 export function constantTimeEqual(

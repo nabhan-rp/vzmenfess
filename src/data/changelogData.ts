@@ -26,7 +26,7 @@ export interface ChangelogRelease {
 }
 
 export const ALPHA_STATUS = {
-  version: '0.1.0-alpha.7',
+  version: '0.1.0-alpha.8',
   phaseLabel: {
     id: 'Fase Alpha',
     en: 'Alpha Phase',
@@ -35,23 +35,23 @@ export const ALPHA_STATUS = {
     id: 'Pengembangan & pengujian aktif sebelum menuju tahap Beta.',
     en: 'Active development and testing prior to the Beta milestone.',
   },
-  releaseDate: '2026-11-28',
+  releaseDate: '2026-11-29',
   noticeTitle: {
     id: 'Tentang Rilis Alpha VZ Menfess',
     en: 'About the VZ Menfess Alpha Release',
   },
   noticeBody: {
-    id: 'menfess.vz.gay saat ini berada di fase Alpha. Fitur inti dapat langsung dicoba, namun antarmuka, struktur basis data, dan integrasi akun VZ SSO terus disempurnakan dari masukan pengguna.',
-    en: 'menfess.vz.gay is currently in its Alpha phase. Core features are live for testing, while interfaces, database schemas, and full VZ SSO account integration continue to evolve based on feedback.',
+    id: 'menfess.vz.gay saat ini berada di fase Alpha. Fitur inti dapat langsung dicoba, sementara keamanan autentikasi VZ SSO (accounts.vz.gay), basis data D1, dan antarmuka terus disempurnakan dari masukan pengguna.',
+    en: 'menfess.vz.gay is currently in its Alpha phase. Core features are live for testing, while VZ SSO (accounts.vz.gay) security, D1 database schemas, and interfaces continue to evolve based on feedback.',
   },
   betaNotes: [
     {
-      id: 'Integrasi penuh VZ SSO dengan token OAuth/OIDC produksi ekosistem vz.gay (saat ini berjalan pada mode sesi Alpha).',
-      en: 'Full VZ SSO production OAuth/OIDC token integration across the vz.gay ecosystem (currently running in Alpha session mode).',
+      id: 'Autentikasi VZ SSO kini terhubung resmi ke Auth0 (accounts.vz.gay) dengan verifikasi tanda tangan RS256 JWKS di sisi Cloudflare Worker.',
+      en: 'VZ SSO authentication is now integrated with official Auth0 (accounts.vz.gay) and server-side RS256 JWKS verification in Cloudflare Workers.',
     },
     {
-      id: 'Pengujian lanjutan Ruang Obrolan Tematik (/rooms) dan sinkronisasi migrasi tabel D1 terbaru di lingkungan produksi.',
-      en: 'Extended production validation for Thematic Chat Rooms (/rooms) and D1 custom-trigger & audience table migrations.',
+      id: 'Pengujian lanjutan Ruang Obrolan Tematik (/rooms), pembatasan laju Cloudflare KV, dan sinkronisasi migrasi tabel sso_profiles di D1 produksi.',
+      en: 'Extended production validation for Thematic Chat Rooms (/rooms), Cloudflare KV rate limiting, and D1 sso_profiles migrations.',
     },
     {
       id: 'Penyempurnaan performa mobile, aksesibilitas, serta konsistensi moderasi sebelum memasuki rilis Beta.',
@@ -62,10 +62,62 @@ export const ALPHA_STATUS = {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: '0.1.0-alpha.8',
+    date: '2026-11-29',
+    phase: 'alpha',
+    isLatest: true,
+    title: {
+      id: 'Integrasi Resmi Auth0 VZ SSO, Hardening Keamanan Menyeluruh & Perbaikan Bug Inti',
+      en: 'Official Auth0 VZ SSO Integration, Comprehensive Security Hardening & Core Bug Fixes',
+    },
+    summary: {
+      id: 'Mengaktifkan autentikasi Auth0 React SDK (accounts.vz.gay) beserta verifikasi JWT RS256 di server, penguncian brute-force PIN berbasis PBKDF2 + Cloudflare KV, proteksi CSRF/CSP, dan perbaikan 7 bug fungsional lintas modul.',
+      en: 'Integrates official Auth0 React SDK (accounts.vz.gay) with server-side RS256 JWT verification, PBKDF2 + Cloudflare KV PIN lockout protection, CSRF/CSP hardening, and 7 cross-module functional bug fixes.',
+    },
+    entries: [
+      {
+        id: 'a8-auth0',
+        category: 'security',
+        title: {
+          id: 'Integrasi Resmi Auth0 VZ SSO (accounts.vz.gay) & Verifikasi RS256 Server',
+          en: 'Official Auth0 VZ SSO (accounts.vz.gay) & Server-Side RS256 Verification',
+        },
+        detail: {
+          id: 'Mengganti sesi lokal dengan Auth0 React SDK resmi serta verifikasi kriptografis RS256 JWKS di Cloudflare Worker, tabel D1 sso_profiles untuk pemetaan handle unik (/api/profile), dan penghapusan header/parameter identitas yang dapat dipalsukan.',
+          en: 'Replaced local sessions with the official Auth0 React SDK and Cloudflare Worker RS256 JWKS verification, added the D1 sso_profiles table for unique handle mapping (/api/profile), and removed spoofable identity headers and query parameters.',
+        },
+      },
+      {
+        id: 'a8-kv-crypto',
+        category: 'security',
+        title: {
+          id: 'Rate Limiting Cloudflare KV, PBKDF2 PIN Hashing & Perlindungan IDOR/Privasi',
+          en: 'Cloudflare KV Rate Limiting, PBKDF2 PIN Hashing & IDOR/Privacy Hardening',
+        },
+        detail: {
+          id: 'Menerapkan pembatasan laju Cloudflare KV di seluruh endpoint tulis dan pengecekan PIN/Manage Key (lockout 5x salah), hashing PIN PBKDF2-SHA256 100k iterasi, penyaringan pesan tersembunyi/terjadwal di server, proteksi CSRF Same-Origin, header HSTS/CSP/X-Frame-Options: DENY, serta validasi URL HTTPS publik.',
+          en: 'Added Cloudflare KV rate limiting across all write and PIN/Manage Key endpoints (5-attempt lockout), 100k-iteration PBKDF2-SHA256 PIN hashing, server-side hidden/scheduled message filtering, Same-Origin CSRF checks, HSTS/CSP/X-Frame-Options: DENY headers, and public HTTPS-only URL validation.',
+        },
+      },
+      {
+        id: 'a8-bugs',
+        category: 'fixed',
+        title: {
+          id: 'Perbaikan 7 Bug Fungsional: Terbitkan Sekarang, Cross-Post Q&A, Paginasi & Slow-Mode',
+          en: '7 Core Bug Fixes: Publish Now, Q&A Cross-Post, Pagination & Server-Side Slow-Mode',
+        },
+        detail: {
+          id: 'Menghubungkan tombol "Terbitkan Sekarang" menfess terjadwal ke D1, meneruskan teks pertanyaan saat cross-post jawaban Q&A, memperbaiki pemotongan pesan ruang chat/balasan lama, validasi slug/parent reply, reset state PIN saat pindah link, dan penegakan slow-mode serta anti-duplikat reaksi di server.',
+          en: 'Wired scheduled menfess "Publish Now" to D1, passed question text during Q&A cross-posting, fixed chat room & reply pagination cutoffs, enforced slug/parent validation, reset PIN state on slug change, and enforced slow-mode and reaction deduplication server-side.',
+        },
+      },
+    ],
+  },
+  {
     version: '0.1.0-alpha.7',
     date: '2026-11-28',
     phase: 'alpha',
-    isLatest: true,
+    isLatest: false,
     title: {
       id: 'Optimasi SEO Dinamis, PWA Multi-OS & Navigasi Mobile Ergonomis',
       en: 'Dynamic SEO Optimization, Multi-OS PWA & Ergonomic Mobile UX',

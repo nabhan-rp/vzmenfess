@@ -291,8 +291,8 @@ export function MenfessBoardTimeline({
     if (trimmedMedia && !isValidHttpUrl(trimmedMedia)) {
       setComposerError(
         lang === 'id'
-          ? 'URL gambar wajib diawali https:// atau http:// yang valid.'
-          : 'Image URL must be a valid https:// or http:// address.'
+          ? 'URL gambar wajib menggunakan alamat https:// publik yang valid.'
+          : 'Image URL must be a valid public https:// address.'
       );
       return;
     }
@@ -361,6 +361,24 @@ export function MenfessBoardTimeline({
           lang === 'id'
             ? 'Anda tidak memiliki izin untuk menggunakan trigger kustom tersebut.'
             : 'You do not have permission to use that custom trigger.'
+        );
+      } else if (code === 'RATE_LIMITED') {
+        setComposerError(
+          lang === 'id'
+            ? 'Terlalu banyak kiriman dalam waktu singkat. Coba lagi sebentar lagi.'
+            : 'Too many submissions in a short time. Please try again shortly.'
+        );
+      } else if (code === 'SSO_REQUIRED') {
+        setComposerError(
+          lang === 'id'
+            ? 'Masuk melalui VZ SSO (accounts.vz.gay) untuk memakai fitur ini.'
+            : 'Sign in with VZ SSO (accounts.vz.gay) to use this feature.'
+        );
+      } else if (code === 'INVALID_MEDIA_URL') {
+        setComposerError(
+          lang === 'id'
+            ? 'URL gambar wajib berupa alamat https:// publik yang valid.'
+            : 'Image URL must be a valid public https:// address.'
         );
       } else {
         setComposerError(

@@ -166,7 +166,22 @@ CREATE INDEX IF NOT EXISTS idx_custom_triggers_owner
 CREATE INDEX IF NOT EXISTS idx_custom_triggers_scope
   ON custom_triggers (usage_scope, created_at DESC);
 
+-- Verified Auth0 SSO Profiles (accounts.vz.gay)
+-- Maps cryptographic Auth0 subject (`sub`) to a unique VZ Menfess @handle.
+CREATE TABLE IF NOT EXISTS sso_profiles (
+  auth0_sub TEXT PRIMARY KEY,
+  handle TEXT NOT NULL UNIQUE,
+  display_name TEXT DEFAULT NULL,
+  email_hash TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_sso_profiles_handle
+  ON sso_profiles (handle);
+
 -- Migration helper for existing live D1 databases (run once if menfess_posts already existed):
 -- ALTER TABLE menfess_posts ADD COLUMN audience_scope TEXT NOT NULL DEFAULT 'everyone';
 -- ALTER TABLE menfess_posts ADD COLUMN audience_handles_json TEXT NOT NULL DEFAULT '[]';
 -- ALTER TABLE menfess_posts ADD COLUMN author_sso_handle TEXT DEFAULT NULL;
+

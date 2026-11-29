@@ -129,8 +129,11 @@ export interface AbusePrefill {
 
 export interface VzSsoAccount {
   isAuthenticated: boolean;
+  sub?: string;
   username: string;
   displayName: string;
+  email?: string;
+  picture?: string;
   blockedWords: string[];
 }
 
