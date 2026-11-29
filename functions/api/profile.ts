@@ -1,5 +1,5 @@
 import type { PagesContext } from '../types';
-import { resolveAuthUser } from './_auth';
+import { ensureSsoProfilesTable, resolveAuthUser } from './_auth';
 import { checkRateLimit } from './_ratelimit';
 import {
   isReservedHandle,
@@ -64,9 +64,15 @@ export async function onRequestPatch({ request, env }: PagesContext): Promise<Re
       ? body.displayName.trim().slice(0, 64)
       : auth.displayName;
 
+  const previousHandle = auth.handle;
   const nowIso = new Date().toISOString();
 
   try {
+    const ready = await ensureSsoProfilesTable(env.DB);
+    if (!ready) {
+      return jsonResponse({ ok: false, error: 'PROFILE_TABLE_UNAVAILABLE' }, 500);
+    }
+
     const conflict = await env.DB.prepare(
       `SELECT auth0_sub FROM sso_profiles WHERE handle = ? AND auth0_sub != ? LIMIT 1`
     )
@@ -88,8 +94,32 @@ export async function onRequestPatch({ request, env }: PagesContext): Promise<Re
       .bind(auth.sub, nextHandle, nextDisplayName, nowIso, nowIso)
       .run();
 
+    // Best-effort sync of VZ Menfess-local ownership references when user renames their Menfess handle.
+    // Global VZ SSO identity (accounts.vz.gay / myaccount.vz.gay / profile.vz.gay) is NEVER touched.
+    if (previousHandle && previousHandle !== nextHandle) {
+      try {
+        await env.DB.prepare(
+          `UPDATE custom_triggers SET owner_handle = ?, updated_at = ? WHERE owner_handle = ?`
+        )
+          .bind(nextHandle, nowIso, previousHandle)
+          .run();
+      } catch {
+        // Ignore if custom_triggers table is not migrated yet
+      }
+      try {
+        await env.DB.prepare(
+          `UPDATE menfess_posts SET author_sso_handle = ? WHERE author_sso_handle = ?`
+        )
+          .bind(nextHandle, previousHandle)
+          .run();
+      } catch {
+        // Ignore if author_sso_handle column is not migrated yet
+      }
+    }
+
     return jsonResponse({
       ok: true,
+      previousHandle,
       profile: {
         sub: auth.sub,
         handle: nextHandle,
@@ -102,3 +132,4 @@ export async function onRequestPatch({ request, env }: PagesContext): Promise<Re
     return jsonResponse({ ok: false, error: 'PROFILE_UPDATE_FAILED' }, 500);
   }
 }
+

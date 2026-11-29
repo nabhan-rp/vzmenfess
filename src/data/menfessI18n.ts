@@ -276,8 +276,10 @@ export const MENFESS_COPY = {
         'Anda tidak perlu login untuk mengirim menfess, Q&A, atau ikut chat anonim. Masuk dengan akun VZ untuk mengelola Inbox pribadi @username dan mode User.',
       officialBtn: 'Buka Portal myaccount.vz.gay',
       localHeading: 'Aktifkan Sesi @username di Browser Ini',
-      usernameLabel: 'Username VZ',
+      usernameLabel: 'Username Khusus VZ Menfess',
       usernamePlaceholder: 'contoh: nabhan atau kreatorvz',
+      handleScopeNote:
+        'Hanya berlaku di VZ Menfess (menfess.vz.gay). Bawaannya diambil otomatis dari sebelum @ email SSO Anda. Pengaturan username global ekosistem VZ dilakukan di myaccount.vz.gay & tampil di profile.vz.gay (segera hadir).',
       displayNameLabel: 'Nama Tampilan (Opsional)',
       displayNamePlaceholder: 'Nama profil singkat',
       activateBtn: 'Aktifkan Sesi @username',
@@ -445,8 +447,10 @@ export const MENFESS_COPY = {
         'You never need an account to send menfess, ask Q&A, or join anonymous rooms. Sign in with VZ SSO to manage your @username Inbox and User modes.',
       officialBtn: 'Open myaccount.vz.gay Portal',
       localHeading: 'Activate @username Session in This Browser',
-      usernameLabel: 'VZ Username',
+      usernameLabel: 'VZ Menfess Handle Only',
       usernamePlaceholder: 'e.g. nabhan or vzcreator',
+      handleScopeNote:
+        'Applies only to VZ Menfess (menfess.vz.gay). Defaults to the prefix before @ of your SSO email. Global VZ ecosystem username management lives on myaccount.vz.gay & profile.vz.gay (coming soon).',
       displayNameLabel: 'Display Name (Optional)',
       displayNamePlaceholder: 'Short profile display name',
       activateBtn: 'Activate @username Session',

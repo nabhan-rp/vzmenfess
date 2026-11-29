@@ -31,7 +31,10 @@ interface SsoModalProps {
   onUpdateHandle: (
     handle: string,
     displayName?: string
-  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  ) => Promise<
+    { ok: true; handle: string; previousHandle: string } | { ok: false; error: string }
+  >;
+  onHandleRenamed?: (previousHandle: string, nextHandle: string) => void;
   onOpenMyInbox: (username: string) => void;
 }
 
@@ -47,6 +50,7 @@ export function SsoModal({
   onLogoutAuth0,
   onResetSession,
   onUpdateHandle,
+  onHandleRenamed,
   onOpenMyInbox,
 }: SsoModalProps) {
   const [editingProfile, setEditingProfile] = useState(false);
@@ -171,14 +175,26 @@ export function SsoModal({
       if (code === 'HANDLE_TAKEN') {
         setError(
           lang === 'id'
-            ? `Handle @${clean} sudah dipakai akun lain.`
-            : `Handle @${clean} is already claimed by another account.`
+            ? `Handle @${clean} sudah dipakai akun VZ Menfess lain.`
+            : `Handle @${clean} is already claimed by another VZ Menfess account.`
         );
       } else if (code === 'RESERVED_HANDLE') {
         setError(
           lang === 'id'
             ? `Handle @${clean} dicadangkan oleh sistem.`
             : `Handle @${clean} is reserved by the system.`
+        );
+      } else if (code === 'INVALID_HANDLE') {
+        setError(
+          lang === 'id'
+            ? 'Format handle tidak valid. Gunakan 2–32 karakter (huruf, angka, titik, garis bawah, atau tanda hubung).'
+            : 'Invalid handle format. Use 2–32 characters (letters, numbers, dot, underscore, or dash).'
+        );
+      } else if (code === 'AUTH_REQUIRED') {
+        setError(
+          lang === 'id'
+            ? 'Sesi token login perlu diperbarui. Silakan keluar lalu masuk kembali melalui VZ SSO.'
+            : 'Your login token needs to be refreshed. Please sign out and sign in again with VZ SSO.'
         );
       } else if (code === 'RATE_LIMITED') {
         setError(
@@ -189,13 +205,16 @@ export function SsoModal({
       } else {
         setError(
           lang === 'id'
-            ? 'Gagal menyimpan perubahan handle.'
-            : 'Failed to save handle update.'
+            ? `Gagal menyimpan perubahan handle (${code}). Coba lagi sesaat lagi.`
+            : `Failed to save handle update (${code}). Please try again shortly.`
         );
       }
       return;
     }
 
+    if (onHandleRenamed && res.previousHandle !== res.handle) {
+      onHandleRenamed(res.previousHandle, res.handle);
+    }
     setEditingProfile(false);
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 3000);
@@ -210,7 +229,7 @@ export function SsoModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262B38] shadow-2xl p-6 space-y-5"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#262B38] shadow-2xl p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -323,6 +342,9 @@ export function SsoModal({
                       className="w-full px-2 py-2 bg-transparent text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                     />
                   </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {t.handleScopeNote}
+                  </p>
                 </div>
 
                 <div>

@@ -387,6 +387,17 @@ export default function App() {
         onLogoutAuth0={logoutWithAuth0}
         onResetSession={resetLocalAuthSession}
         onUpdateHandle={updateProfileHandle}
+        onHandleRenamed={(previousHandle, nextHandle) => {
+          if (
+            route.view === 'inbox' &&
+            route.inboxUsername &&
+            route.inboxUsername.toLowerCase() === previousHandle.toLowerCase()
+          ) {
+            replacePath(`/@${nextHandle}`);
+          }
+          void refreshCustomTriggers();
+          void refreshPosts();
+        }}
         onOpenMyInbox={(handle) => navigate(`/@${handle}`)}
       />
 

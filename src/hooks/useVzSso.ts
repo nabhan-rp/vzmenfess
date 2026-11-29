@@ -288,15 +288,36 @@ export function useVzSso() {
     async (
       rawHandle: string,
       rawDisplayName?: string
-    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    ): Promise<
+      { ok: true; handle: string; previousHandle: string } | { ok: false; error: string }
+    > => {
       const clean = sanitizeHandleInput(rawHandle);
       if (clean.length < 2) {
         return { ok: false, error: 'INVALID_HANDLE' };
       }
+      const previousHandle = account.username;
       const nextDisplayName = (rawDisplayName || account.displayName || clean).trim().slice(0, 64);
 
+      let headers = await getAuthHeaders({
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      });
+      if (!headers.Authorization) {
+        try {
+          const claims = await getIdTokenClaims();
+          if (claims?.__raw) {
+            headers = { ...headers, Authorization: `Bearer ${claims.__raw}` };
+          }
+        } catch {
+          // Will be handled below
+        }
+      }
+
+      if (!headers.Authorization) {
+        return { ok: false, error: 'AUTH_REQUIRED' };
+      }
+
       try {
-        const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
         const res = await fetch('/api/profile', {
           method: 'PATCH',
           headers,
@@ -307,6 +328,7 @@ export function useVzSso() {
           const data = (await res.json()) as {
             ok?: boolean;
             error?: string;
+            previousHandle?: string;
             profile?: { handle: string; displayName: string };
           };
           if (res.ok && data.ok && data.profile) {
@@ -315,14 +337,18 @@ export function useVzSso() {
               username: data.profile!.handle,
               displayName: data.profile!.displayName,
             }));
-            return { ok: true };
+            return {
+              ok: true,
+              handle: data.profile.handle,
+              previousHandle: data.previousHandle || previousHandle,
+            };
           }
-          if (res.status !== 503 && data.error) {
-            return { ok: false, error: data.error };
+          if (res.status !== 503) {
+            return { ok: false, error: data.error || `HTTP_${res.status}` };
           }
         }
       } catch {
-        // Fallback for local preview without Worker backend
+        // Fallback for local Vite preview without Cloudflare Worker backend
       }
 
       setAccount((prev) => ({
@@ -330,9 +356,9 @@ export function useVzSso() {
         username: clean,
         displayName: nextDisplayName,
       }));
-      return { ok: true };
+      return { ok: true, handle: clean, previousHandle };
     },
-    [account.displayName]
+    [account.username, account.displayName, getIdTokenClaims]
   );
 
   const addBlockedWord = useCallback((rawWord: string) => {

@@ -50,6 +50,40 @@ let memoryJwksCache: {
   keys: JwkKey[];
 } | null = null;
 
+let ssoProfilesTableReady = false;
+
+/**
+ * Ensures the VZ Menfess-local `sso_profiles` table exists in Cloudflare D1
+ * even before a manual schema migration is run in production.
+ */
+export async function ensureSsoProfilesTable(db: CloudflareEnv['DB']): Promise<boolean> {
+  if (!db) return false;
+  if (ssoProfilesTableReady) return true;
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS sso_profiles (
+          auth0_sub TEXT PRIMARY KEY,
+          handle TEXT NOT NULL UNIQUE,
+          display_name TEXT,
+          email_hash TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE INDEX IF NOT EXISTS idx_sso_profiles_handle ON sso_profiles(handle)`
+      )
+      .run();
+    ssoProfilesTableReady = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function base64UrlDecodeToBytes(input: string): Uint8Array<ArrayBuffer> | null {
   try {
     const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
@@ -149,8 +183,8 @@ async function verifyRs256Jwt(
   if (header.alg !== 'RS256' || !header.kid) return null;
 
   const domain = (env.AUTH0_DOMAIN || DEFAULT_AUTH0_DOMAIN).trim().toLowerCase();
-  const expectedIssuer = `https://${domain}/`;
-  if (claims.iss !== expectedIssuer) return null;
+  const normalizedIssuer = typeof claims.iss === 'string' ? claims.iss.trim().replace(/\/+$/, '').toLowerCase() : '';
+  if (normalizedIssuer !== `https://${domain}`) return null;
 
   const allowedAudiences = new Set<string>([
     (env.AUTH0_CLIENT_ID || DEFAULT_AUTH0_CLIENT_ID).trim(),
@@ -264,6 +298,7 @@ async function resolveOrProvisionProfile(
   }
 
   try {
+    await ensureSsoProfilesTable(env.DB);
     const existing = await env.DB.prepare(
       `SELECT auth0_sub, handle, display_name FROM sso_profiles WHERE auth0_sub = ? LIMIT 1`
     )
@@ -402,6 +437,7 @@ export async function findClaimedHandleOwner(
   const clean = sanitizeHandle(handle);
   if (!clean) return null;
   try {
+    await ensureSsoProfilesTable(env.DB);
     const row = await env.DB.prepare(
       `SELECT auth0_sub FROM sso_profiles WHERE handle = ? LIMIT 1`
     )
