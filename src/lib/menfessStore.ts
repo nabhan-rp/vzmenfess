@@ -390,7 +390,7 @@ export async function addMenfessReply(input: {
   return reply;
 }
 
-export async function loadQaMessages(): Promise<{
+export async function loadQaMessages(viewerHandle: string | null = null): Promise<{
   messages: QaMessage[];
   backend: StorageBackend;
 }> {
@@ -400,7 +400,17 @@ export async function loadQaMessages(): Promise<{
   if (remote) {
     return { messages: remote.messages, backend: 'd1' };
   }
-  const local = promoteDueLocalQa(readLocal<QaMessage[]>(KEYS.qa, SEED_QA));
+  const normalizedViewer = viewerHandle?.trim().toLowerCase() || null;
+  const local = promoteDueLocalQa(readLocal<QaMessage[]>(KEYS.qa, SEED_QA)).filter((item) => {
+    if (item.pool === 'personal') {
+      return Boolean(
+        normalizedViewer &&
+          item.recipientHandle &&
+          item.recipientHandle.toLowerCase() === normalizedViewer
+      );
+    }
+    return item.status !== 'hidden';
+  });
   return { messages: local, backend: 'local' };
 }
 

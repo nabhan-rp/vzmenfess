@@ -105,9 +105,9 @@ export default function App() {
   }, [viewerHandle]);
 
   const refreshQa = useCallback(async () => {
-    const res = await loadQaMessages();
+    const res = await loadQaMessages(viewerHandle);
     setQaMessages(res.messages);
-  }, []);
+  }, [viewerHandle]);
 
   const activeRoomSlug = route.view === 'rooms' ? route.roomSlug || undefined : undefined;
 
@@ -397,6 +397,7 @@ export default function App() {
           }
           void refreshCustomTriggers();
           void refreshPosts();
+          void refreshQa();
         }}
         onOpenMyInbox={(handle) => navigate(`/@${handle}`)}
       />

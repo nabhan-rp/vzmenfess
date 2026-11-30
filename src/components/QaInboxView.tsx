@@ -9,6 +9,7 @@ import {
   Flag,
   Inbox,
   Link2,
+  Lock,
   Plus,
   Send,
   ShieldCheck,
@@ -165,11 +166,11 @@ export function QaInboxView({
   }, [messages, randomModeFilter]);
 
   const personalMessages = useMemo(() => {
+    // Non-owners can NEVER view another user's personal inbox messages
+    if (!isPersonalOwner) return [];
     return messages.filter((m) => {
+      if (m.pool !== 'personal') return false;
       if (m.recipientHandle?.toLowerCase() !== selectedHandle.toLowerCase()) return false;
-      if (!isPersonalOwner && (m.status === 'hidden' || m.status === 'scheduled')) {
-        return false;
-      }
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       return true;
     });
@@ -406,30 +407,53 @@ export function QaInboxView({
                     ? 'Anda masuk sebagai pemilik kotak masuk ini (VZ SSO aktif).'
                     : 'Signed in as the owner of this inbox (VZ SSO active).'
                   : lang === 'id'
-                    ? 'Kirim pertanyaan ke kotak ini tanpa login, atau masuk VZ SSO untuk mengelola.'
-                    : 'Send questions to this box with no login, or sign in with VZ SSO to manage.'}
+                    ? `Mode kirim pesan ke @${selectedHandle}. Isi kotak masuk bersifat privat dan hanya dapat dibuka oleh pemiliknya.`
+                    : `Send-message mode for @${selectedHandle}. Inbox contents are private and visible only to the owner.`}
               </p>
             </div>
           </div>
 
-          <form onSubmit={handleOpenHandle} className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center rounded-lg bg-[#FAFAFA] dark:bg-[#0E1117] border border-slate-300 dark:border-[#2A303E] focus-within:border-blue-600">
-              <span className="pl-2.5 font-mono text-xs text-slate-400">@</span>
-              <input
-                type="text"
-                value={lookupInput}
-                onChange={(e) => setLookupInput(e.target.value)}
-                placeholder={t.lookupPlaceholder}
-                className="w-40 px-2 py-2 bg-transparent text-xs font-mono text-slate-900 dark:text-white focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {t.lookupBtn}
-            </button>
-          </form>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {account.isAuthenticated && !isPersonalOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedHandle(account.username);
+                  setLookupInput(account.username);
+                  setSubTab('personal');
+                  onNavigate(`/@${account.username}`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Inbox className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'id'
+                    ? `Inbox Saya (@${account.username})`
+                    : `My Inbox (@${account.username})`}
+                </span>
+              </button>
+            )}
+
+            <form onSubmit={handleOpenHandle} className="flex items-center gap-2">
+              <div className="flex items-center rounded-lg bg-[#FAFAFA] dark:bg-[#0E1117] border border-slate-300 dark:border-[#2A303E] focus-within:border-blue-600">
+                <span className="pl-2.5 font-mono text-xs text-slate-400">@</span>
+                <input
+                  type="text"
+                  value={lookupInput}
+                  onChange={(e) => setLookupInput(e.target.value)}
+                  placeholder={t.lookupPlaceholder}
+                  className="w-40 px-2 py-2 bg-transparent text-xs font-mono text-slate-900 dark:text-white focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{t.lookupBtn}</span>
+              </button>
+            </form>
+          </div>
         </div>
       )}
 
@@ -598,75 +622,141 @@ export function QaInboxView({
             </form>
           </div>
 
-          {/* Filter Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {subTab === 'random' ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(['all', ...MODES] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setRandomModeFilter(m)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                      randomModeFilter === m
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                        : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {m === 'all' ? (lang === 'id' ? 'Semua 4 Mode' : 'All 4 Modes') : getModeLabel(m, lang)}
-                  </button>
-                ))}
+          {/* Filter Row & Q&A Cards List — Strictly hidden when viewing another user's personal @username box */}
+          {subTab === 'personal' && !isPersonalOwner ? (
+            <div className="p-6 sm:p-7 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-500/25 flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-white">
+                    {lang === 'id'
+                      ? `Kotak Masuk @${selectedHandle} Bersifat Privat`
+                      : `@${selectedHandle}'s Inbox Is Private`}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {lang === 'id'
+                      ? `Halaman menfess.vz.gay/@${selectedHandle} khusus digunakan untuk mengirim pertanyaan atau pesan anonim ke @${selectedHandle}. Demi keamanan privasi, daftar pesan yang masuk hanya dapat dilihat oleh pemilik @${selectedHandle} yang terverifikasi VZ SSO.`
+                      : `The menfess.vz.gay/@${selectedHandle} page is exclusively for sending anonymous questions or messages to @${selectedHandle}. To protect privacy, incoming messages are only visible to the verified VZ SSO owner of @${selectedHandle}.`}
+                  </p>
+                </div>
               </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: lang === 'id' ? 'Semua' : 'All' },
-                    { id: 'pending', label: t.statusPending },
-                    { id: 'answered', label: t.statusAnswered },
-                    ...(isPersonalOwner
-                      ? [
-                          { id: 'scheduled' as const, label: t.statusScheduled },
-                          { id: 'hidden' as const, label: t.statusHidden },
-                        ]
-                      : []),
-                  ] as const
-                ).map((item) => (
+
+              <div className="pt-2 flex flex-wrap items-center gap-2.5">
+                {account.isAuthenticated ? (
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => setStatusFilter(item.id)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                      statusFilter === item.id
-                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                        : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-slate-600 dark:text-slate-300'
-                    }`}
+                    onClick={() => {
+                      setSelectedHandle(account.username);
+                      setLookupInput(account.username);
+                      setSubTab('personal');
+                      onNavigate(`/@${account.username}`);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-lg transition-colors cursor-pointer"
                   >
-                    {item.label}
+                    <Inbox className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'id'
+                        ? `Buka Kotak Masuk Saya (@${account.username})`
+                        : `Open My Personal Inbox (@${account.username})`}
+                    </span>
                   </button>
-                ))}
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenSsoModal}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'id'
+                        ? `Pemilik @${selectedHandle}? Masuk VZ SSO`
+                        : `Owner of @${selectedHandle}? Sign in with VZ SSO`}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubTab('random');
+                    onNavigate('/inbox');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-[#191D26] hover:bg-slate-200 dark:hover:bg-[#232938] rounded-lg transition-colors cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'id' ? 'Lihat Kolam Q&A Acak Publik' : 'Browse Public Random Q&A Pool'}
+                  </span>
+                </button>
               </div>
-            )}
-
-            <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {displayedList.length} Q&amp;A
-            </span>
-          </div>
-
-          {/* Q&A Cards List */}
-          {displayedList.length === 0 ? (
-            <div className="p-8 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center text-sm text-slate-500 dark:text-slate-400">
-              {lang === 'id'
-                ? 'Belum ada pesan Q&A pada filter ini. Kirim pertanyaan pertama di atas.'
-                : 'No Q&A messages in this filter yet. Send the first question above.'}
             </div>
           ) : (
-            <div className="space-y-4">
-              {displayedList.map((msg) => {
-                const canAnswer =
-                  msg.status === 'pending' &&
-                  (msg.pool === 'random' || isPersonalOwner);
-                const isHighlighted = highlightedId === msg.id;
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {subTab === 'random' ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(['all', ...MODES] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setRandomModeFilter(m)}
+                        className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                          randomModeFilter === m
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                            : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {m === 'all' ? (lang === 'id' ? 'Semua 4 Mode' : 'All 4 Modes') : getModeLabel(m, lang)}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: lang === 'id' ? 'Semua' : 'All' },
+                        { id: 'pending', label: t.statusPending },
+                        { id: 'answered', label: t.statusAnswered },
+                        { id: 'scheduled' as const, label: t.statusScheduled },
+                        { id: 'hidden' as const, label: t.statusHidden },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setStatusFilter(item.id)}
+                        className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                          statusFilter === item.id
+                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                            : 'bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {displayedList.length} Q&amp;A
+                </span>
+              </div>
+
+              {displayedList.length === 0 ? (
+                <div className="p-8 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] text-center text-sm text-slate-500 dark:text-slate-400">
+                  {lang === 'id'
+                    ? 'Belum ada pesan Q&A pada filter ini.'
+                    : 'No Q&A messages in this filter yet.'}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {displayedList.map((msg) => {
+                    const canAnswer =
+                      msg.status === 'pending' &&
+                      (msg.pool === 'random' || isPersonalOwner);
+                    const isHighlighted = highlightedId === msg.id;
 
                 return (
                   <article
@@ -869,6 +959,8 @@ export function QaInboxView({
               })}
             </div>
           )}
+            </>
+          )}
         </div>
 
         {/* Right Sidebar: Owner SSO Panel + VZ Links/Profile Integration + Quick Boxes */}
@@ -1017,30 +1109,50 @@ export function QaInboxView({
             )}
           </div>
 
-          {/* Quick Directory of Sample Active Boxes */}
+          {/* Quick Send Target Directory */}
           <div className="p-5 rounded-xl bg-white dark:bg-[#13161C] border border-slate-200 dark:border-[#232732] space-y-2.5">
             <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-              {lang === 'id' ? 'Kotak Q&A Populer' : 'Featured Q&A Boxes'}
+              {lang === 'id' ? 'Kirim Cepat ke @username' : 'Quick Send to @username'}
             </h3>
             <div className="divide-y divide-slate-100 dark:divide-[#1E232D] text-xs">
               {['vzteam', 'galbay', ...(account.isAuthenticated ? [account.username] : [])]
                 .filter((v, i, arr) => arr.indexOf(v) === i)
-                .map((handle) => (
-                  <button
-                    key={handle}
-                    type="button"
-                    onClick={() => {
-                      setSelectedHandle(handle);
-                      setLookupInput(handle);
-                      setSubTab('personal');
-                      onNavigate(`/@${handle}`);
-                    }}
-                    className="w-full py-2 flex items-center justify-between text-left hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-                  >
-                    <span className="font-mono font-medium">@{handle}</span>
-                    <span className="font-mono text-slate-400">menfess.vz.gay/@{handle}</span>
-                  </button>
-                ))}
+                .map((handle) => {
+                  const isOwnHandle =
+                    account.isAuthenticated &&
+                    account.username.toLowerCase() === handle.toLowerCase();
+                  return (
+                    <button
+                      key={handle}
+                      type="button"
+                      onClick={() => {
+                        setSelectedHandle(handle);
+                        setLookupInput(handle);
+                        setSubTab('personal');
+                        onNavigate(`/@${handle}`);
+                      }}
+                      className="w-full py-2 flex items-center justify-between text-left hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+                    >
+                      <span className="font-mono font-medium">
+                        @{handle}{' '}
+                        {isOwnHandle && (
+                          <span className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                            ({lang === 'id' ? 'Inbox Saya' : 'My Inbox'})
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-mono text-slate-400">
+                        {isOwnHandle
+                          ? lang === 'id'
+                            ? 'Buka Inbox'
+                            : 'Open Inbox'
+                          : lang === 'id'
+                            ? 'Kirim Pesan →'
+                            : 'Send Message →'}
+                      </span>
+                    </button>
+                  );
+                })}
             </div>
           </div>
         </aside>

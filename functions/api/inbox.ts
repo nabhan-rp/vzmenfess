@@ -47,44 +47,33 @@ export const onRequestGet: PagesFunction = async ({ request, env }) => {
       .bind(nowIso)
       .run();
 
-    const url = new URL(request.url);
-    const recipient = sanitizeHandle(url.searchParams.get('username'));
-
-    const stmt = recipient
-      ? env.DB.prepare(
-          `SELECT id, pool, mode, sender_handle, sender_hash, recipient_handle, question, answer, answered_by,
-                  status, scheduled_at, cross_posted_id, answered_at, created_at
-           FROM qa_messages
-           WHERE (recipient_handle = ? OR pool = 'random')
-           ORDER BY created_at DESC
-           LIMIT 150`
-        ).bind(recipient)
-      : env.DB.prepare(
-          `SELECT id, pool, mode, sender_handle, sender_hash, recipient_handle, question, answer, answered_by,
-                  status, scheduled_at, cross_posted_id, answered_at, created_at
-           FROM qa_messages
-           WHERE status IN ('pending', 'answered')
-              OR (pool = 'personal' AND recipient_handle = ?)
-              OR (status = 'scheduled' AND sender_hash = ?)
-           ORDER BY created_at DESC
-           LIMIT 150`
-        ).bind(viewerHandle || '__none__', requesterHash);
+    // Strict privacy: personal inbox items (pool = 'personal') are ONLY fetched for the verified Auth0 owner
+    const stmt = env.DB.prepare(
+      `SELECT id, pool, mode, sender_handle, sender_hash, recipient_handle, question, answer, answered_by,
+              status, scheduled_at, cross_posted_id, answered_at, created_at
+       FROM qa_messages
+       WHERE (pool = 'random' AND (status IN ('pending', 'answered') OR (status = 'scheduled' AND sender_hash = ?)))
+          OR (pool = 'personal' AND LOWER(recipient_handle) = ?)
+       ORDER BY created_at DESC
+       LIMIT 150`
+    ).bind(requesterHash, viewerHandle || '__none__');
 
     const { results } = await stmt.all<QaRow>();
 
-    // Strict server-side filtering: hidden & scheduled Q&A items are NEVER leaked publicly
+    // Defense-in-depth server-side filter: personal inbox items are NEVER leaked to non-owners
     const visibleRows = results.filter((row) => {
-      const isRecipientOwner = Boolean(
-        viewerHandle &&
-          row.pool === 'personal' &&
-          row.recipient_handle &&
-          row.recipient_handle.toLowerCase() === viewerHandle
-      );
+      if (row.pool === 'personal') {
+        return Boolean(
+          viewerHandle &&
+            row.recipient_handle &&
+            row.recipient_handle.toLowerCase() === viewerHandle
+        );
+      }
       if (row.status === 'hidden') {
-        return isRecipientOwner;
+        return false;
       }
       if (row.status === 'scheduled') {
-        return isRecipientOwner || (Boolean(row.sender_hash) && row.sender_hash === requesterHash);
+        return Boolean(row.sender_hash) && row.sender_hash === requesterHash;
       }
       return true;
     });
