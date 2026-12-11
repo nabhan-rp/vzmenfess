@@ -170,23 +170,14 @@ export function UtilityBar({
             onClick={onOpenAlphaModal}
             aria-label={
               lang === 'id'
-                ? `Alpha Version ${ALPHA_STATUS.version} — Lihat status pengembangan dan changelog`
-                : `Alpha Version ${ALPHA_STATUS.version} — View development status and changelog`
+                ? `Alpha Version (v${ALPHA_STATUS.version}) — Klik untuk melihat nomor versi dan changelog`
+                : `Alpha Version (v${ALPHA_STATUS.version}) — Click to view version number and changelog`
             }
             className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-700/50 text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/55 hover:border-amber-400 dark:hover:border-amber-500/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FlaskConical className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="sm:hidden">Alpha</span>
             <span className="hidden sm:inline">Alpha Version</span>
-            <span
-              aria-hidden="true"
-              className="hidden lg:inline text-amber-500/70 dark:text-amber-500/60"
-            >
-              ·
-            </span>
-            <span className="hidden lg:inline font-mono text-[11px] font-medium tabular-nums text-amber-700 dark:text-amber-300/90">
-              v{ALPHA_STATUS.version}
-            </span>
           </button>
 
           <div className="hidden md:flex items-center gap-2 shrink-0">

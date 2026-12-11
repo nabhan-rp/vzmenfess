@@ -140,21 +140,21 @@ const LEGAL_COPY = {
     privacySections: [
       {
         heading: '1. Privasi Pengirim Anonim (Kirim Tanpa Login)',
-        body: 'Pengunjung dapat mengirim menfess, pertanyaan Q&A, dan pesan chat anonim tanpa membuat akun. Pada backend Cloudflare Pages Functions + D1, mitigasi spam menggunakan hash satu arah (SHA-256) bergilir sehingga alamat IP mentah pengirim tidak pernah ditampilkan atau disimpan dalam bentuk terbaca.',
+        body: 'Pengunjung dapat mengirim menfess, pertanyaan Q&A, dan pesan chat anonim tanpa membuat akun. Mitigasi spam menggunakan perlindungan satu arah bergilir sehingga identitas mentah pengirim tidak pernah ditampilkan atau disimpan dalam bentuk terbaca.',
       },
       {
-        heading: '2. Sesi VZ SSO Opsional & Kotak Pribadi /@username',
-        body: 'Autentikasi VZ SSO (accounts.vz.gay / myaccount.vz.gay) bersifat opsional dan hanya diperlukan bila Anda ingin mengklaim @username, mengelola Inbox Q&A pribadi, mengatur kata blokir khusus, atau menghubungkan tautan ke links.vz.gay dan profile.vz.gay.',
+        heading: '2. Akun VZ Opsional & Kotak Pribadi /@username',
+        body: 'Masuk dengan Akun VZ (accounts.vz.gay / myaccount.vz.gay) bersifat opsional dan hanya diperlukan bila Anda ingin mengklaim @username, mengelola Inbox Q&A pribadi, mengatur kata blokir khusus, atau menghubungkan tautan ke links.vz.gay dan profile.vz.gay.',
       },
       {
-        heading: '3. Penyimpanan Hybrid D1 & Mode Lokal',
-        body: 'Saat terhubung ke Cloudflare D1 produksi, kiriman publik disimpan di database edge. Saat berjalan dalam mode fallback lokal, data dan preferensi tema/bahasa disimpan secara lokal di browser Anda.',
+        heading: '3. Sinkronisasi Awan & Mode Lokal',
+        body: 'Kiriman publik dan kotak pesan tersinkronisasi secara aman melalui layanan VZ Menfess. Preferensi tampilan seperti tema dan bahasa disimpan langsung di browser Anda.',
       },
     ],
     abuse: {
       heading: 'Formulir Laporan Abuse, Doxxing & DMCA ke VZ Support',
       intro:
-        'Laporkan kiriman menfess, pesan Q&A, pesan ruang obrolan, atau tautan yang melanggar aturan keselamatan TLD .gay. Tiket dikirim langsung ke Worker support.vz.gay.',
+        'Laporkan kiriman menfess, pesan Q&A, pesan ruang obrolan, atau tautan yang melanggar aturan keselamatan TLD .gay. Tiket dikirim langsung ke layanan dukungan support.vz.gay.',
       categories: [
         { value: 'tld_violation', label: 'Ujaran Kebencian / Perundungan / Pelanggaran TLD .gay' },
         { value: 'spam', label: 'Doxxing / Spam / Penyalahgunaan Menfess atau Chat' },
@@ -175,14 +175,14 @@ const LEGAL_COPY = {
         'Jelaskan lokasi kiriman/pesan terlapor dan alasan pelanggaran secara ringkas...',
       goodFaithLabel:
         'Saya menyatakan dengan itikad baik bahwa informasi dalam laporan ini akurat dan konten terlapor melanggar ketentuan layanan menfess.vz.gay / vz.gay.',
-      turnstileLabel: 'Verifikasi Keamanan Cloudflare Turnstile',
-      turnstileMissingKeyTitle: 'Kunci Situs Turnstile Belum Dikonfigurasi',
+      turnstileLabel: 'Verifikasi Keamanan Otomatis',
+      turnstileMissingKeyTitle: 'Verifikasi Keamanan Belum Tersedia',
       turnstileMissingKeyDesc:
-        'Variabel VITE_SUPPORT_TURNSTILE_SITE_KEY belum diatur pada environment ini. Anda tetap dapat mengirim laporan melalui email abuse@vz.gay.',
+        'Tantangan verifikasi belum aktif pada sesi ini. Anda tetap dapat mengirim laporan melalui email abuse@vz.gay.',
       turnstileRequiredError:
-        'Selesaikan verifikasi manusia Cloudflare Turnstile terlebih dahulu sebelum mengirim laporan.',
+        'Selesaikan verifikasi keamanan terlebih dahulu sebelum mengirim laporan.',
       turnstileLoadError:
-        'Widget Cloudflare Turnstile gagal dimuat. Muat ulang tantangan atau gunakan jalur email abuse@vz.gay.',
+        'Widget verifikasi keamanan gagal dimuat. Muat ulang tantangan atau gunakan jalur email abuse@vz.gay.',
       refreshTurnstile: 'Muat Ulang Verifikasi',
       submitBtn: 'Kirim Laporan & Buat Nomor Tiket',
       submittingBtn: 'Mengirim Laporan ke VZ Support...',
@@ -190,12 +190,12 @@ const LEGAL_COPY = {
         'Lengkapi URL terlapor (wajib diawali https:// atau http://), nama (maks 120 karakter), email valid, rincian bukti, dan centang pernyataan itikad baik.',
       error400: 'Permintaan ditolak (HTTP 400): Periksa kembali format URL terlapor dan data formulir.',
       error403:
-        'Verifikasi keamanan atau izin Origin ditolak (HTTP 403): Ulangi verifikasi Turnstile atau gunakan jalur email abuse@vz.gay.',
+        'Verifikasi keamanan ditolak (HTTP 403): Ulangi verifikasi atau gunakan jalur email abuse@vz.gay.',
       error413: 'Ukuran laporan melebihi batas 16 KiB (HTTP 413). Mohon ringkas rincian laporan.',
-      error405_415: 'Kesalahan format protokol API (HTTP 405/415).',
+      error405_415: 'Terjadi ketidaksesuaian format pengiriman (HTTP 405/415).',
       error503: 'Layanan tiket VZ Support sedang pemeliharaan (HTTP 503). Gunakan email abuse@vz.gay.',
       errorNetwork:
-        'Tidak dapat terhubung ke server tiket VZ Support saat ini. Isian Anda tetap tersimpan—coba lagi atau kirim via email abuse@vz.gay.',
+        'Tidak dapat terhubung ke layanan tiket VZ Support saat ini. Isian Anda tetap tersimpan—coba lagi atau kirim via email abuse@vz.gay.',
       ticketSuccessTitle: 'Laporan Tercatat — Nomor Referensi Resmi Dibuat',
       ticketSuccessDesc:
         'Tiket Anda tersimpan di database VZ Support. Simpan nomor referensi di bawah untuk tindak lanjut tim Trust & Safety.',
@@ -233,21 +233,21 @@ const LEGAL_COPY = {
     privacySections: [
       {
         heading: '1. Anonymous Sender Privacy (No Login Required)',
-        body: 'Visitors can publish menfess posts, send Q&A questions, and join thematic chat rooms without signing in. On the Cloudflare Pages Functions + D1 backend, anti-spam protection uses a rotating one-way SHA-256 hash so raw sender IP addresses are never exposed or stored in plaintext.',
+        body: 'Visitors can publish menfess posts, send Q&A questions, and join thematic chat rooms without signing in. Anti-spam protection relies on rotating one-way protection so raw sender identifiers are never exposed or stored in plaintext.',
       },
       {
-        heading: '2. Optional VZ SSO & Personal /@username Boxes',
-        body: 'VZ SSO sign-in (accounts.vz.gay / myaccount.vz.gay) is optional and only needed to claim a @username, manage your personal Q&A inbox, set custom muted words, or link with links.vz.gay and profile.vz.gay.',
+        heading: '2. Optional VZ Account & Personal /@username Boxes',
+        body: 'VZ Account sign-in (accounts.vz.gay / myaccount.vz.gay) is optional and only needed to claim a @username, manage your personal Q&A inbox, set custom muted words, or link with links.vz.gay and profile.vz.gay.',
       },
       {
-        heading: '3. Hybrid Cloudflare D1 & Local Storage Mode',
-        body: 'When bound to production Cloudflare D1, public posts and rooms persist in the edge database. In local fallback mode, entries and theme/language preferences stay locally in your browser.',
+        heading: '3. Cloud Sync & Local Preferences',
+        body: 'Public posts and message boxes synchronize securely through VZ Menfess. Display preferences such as theme and language are stored locally in your browser.',
       },
     ],
     abuse: {
       heading: 'Abuse, Doxxing & DMCA Intake to VZ Support',
       intro:
-        'Report any menfess post, Q&A entry, chat room message, or link violating .gay TLD safety standards. Reports submit directly to the support.vz.gay Worker.',
+        'Report any menfess post, Q&A entry, chat room message, or link violating .gay TLD safety standards. Reports submit directly to support.vz.gay.',
       categories: [
         { value: 'tld_violation', label: 'Hate Speech / Harassment / .gay TLD Policy Violation' },
         { value: 'spam', label: 'Doxxing / Spam / Menfess or Chat Abuse' },
@@ -268,14 +268,14 @@ const LEGAL_COPY = {
         'Describe the offending message, context, or policy violation details...',
       goodFaithLabel:
         'I state in good faith that this report is accurate and that the reported material violates menfess.vz.gay / vz.gay Terms of Service.',
-      turnstileLabel: 'Cloudflare Turnstile Human Verification',
-      turnstileMissingKeyTitle: 'Turnstile Site Key Not Configured',
+      turnstileLabel: 'Security Human Verification',
+      turnstileMissingKeyTitle: 'Security Verification Unavailable',
       turnstileMissingKeyDesc:
-        'VITE_SUPPORT_TURNSTILE_SITE_KEY is unset in this environment. You can still escalate via abuse@vz.gay below.',
+        'The verification widget is not active in this session. You can still escalate via abuse@vz.gay below.',
       turnstileRequiredError:
-        'Please complete the Cloudflare Turnstile verification challenge before submitting.',
+        'Please complete the security verification challenge before submitting.',
       turnstileLoadError:
-        'The Cloudflare Turnstile widget failed to load. Please refresh or use abuse@vz.gay.',
+        'The security verification widget failed to load. Please refresh or use abuse@vz.gay.',
       refreshTurnstile: 'Refresh Verification',
       submitBtn: 'Submit Report & Generate Ticket ID',
       submittingBtn: 'Submitting Report to VZ Support...',
@@ -283,12 +283,12 @@ const LEGAL_COPY = {
         'Please enter a valid target URL (https:// or http://), reporter name, valid email, details, and check the good-faith statement.',
       error400: 'Invalid report data (HTTP 400): Please verify the target URL and form fields.',
       error403:
-        'Turnstile or Origin check failed (HTTP 403): Please complete the refreshed verification or email abuse@vz.gay.',
-      error413: 'Payload exceeds the 16 KiB Worker limit (HTTP 413). Please shorten details.',
-      error405_415: 'Protocol or content-type mismatch (HTTP 405/415).',
+        'Security verification failed (HTTP 403): Please complete the refreshed verification or email abuse@vz.gay.',
+      error413: 'Payload exceeds the 16 KiB size limit (HTTP 413). Please shorten details.',
+      error405_415: 'Submission format mismatch (HTTP 405/415).',
       error503: 'VZ Support ticket service is unavailable (HTTP 503). Please use abuse@vz.gay.',
       errorNetwork:
-        'Could not reach VZ Support API right now. Your input is preserved—retry or send via abuse@vz.gay.',
+        'Could not reach VZ Support right now. Your input is preserved—retry or send via abuse@vz.gay.',
       ticketSuccessTitle: 'Report Recorded — Official Ticket Reference Created',
       ticketSuccessDesc:
         'Your report has been saved to VZ Support. Keep the reference ID below for Trust & Safety follow-up.',

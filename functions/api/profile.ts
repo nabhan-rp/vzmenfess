@@ -2,6 +2,7 @@ import type { PagesContext } from '../types';
 import { ensureSsoProfilesTable, resolveAuthUser } from './_auth';
 import { checkRateLimit } from './_ratelimit';
 import {
+  computeScopedHash,
   isReservedHandle,
   jsonResponse,
   readJsonBody,
@@ -21,7 +22,7 @@ export async function onRequestGet({ request, env }: PagesContext): Promise<Resp
       handle: auth.handle,
       displayName: auth.displayName,
       picture: auth.picture,
-      email: auth.email,
+      email: auth.email || auth.vzMail,
     },
   });
 }
@@ -32,7 +33,7 @@ export async function onRequestPatch({ request, env }: PagesContext): Promise<Re
     return jsonResponse({ ok: false, error: 'AUTH_REQUIRED' }, 401);
   }
   if (!env.DB) {
-    return jsonResponse({ ok: false, error: 'D1_NOT_CONFIGURED' }, 503);
+    return jsonResponse({ ok: false, error: 'STORAGE_NOT_CONFIGURED' }, 503);
   }
 
   const rl = await checkRateLimit(env, `profile_patch:${auth.sub}`, 10, 900);
@@ -65,6 +66,7 @@ export async function onRequestPatch({ request, env }: PagesContext): Promise<Re
       : auth.displayName;
 
   const previousHandle = auth.handle;
+  const profileKey = auth.profileKey || auth.sub;
   const nowIso = new Date().toISOString();
 
   try {
@@ -76,26 +78,33 @@ export async function onRequestPatch({ request, env }: PagesContext): Promise<Re
     const conflict = await env.DB.prepare(
       `SELECT auth0_sub FROM sso_profiles WHERE handle = ? AND auth0_sub != ? LIMIT 1`
     )
-      .bind(nextHandle, auth.sub)
+      .bind(nextHandle, profileKey)
       .first<{ auth0_sub: string }>();
 
     if (conflict) {
       return jsonResponse({ ok: false, error: 'HANDLE_TAKEN' }, 409);
     }
 
+    const emailForHash = auth.email || auth.vzMail;
+    const emailHash = emailForHash
+      ? await computeScopedHash('owner_sso', `email:${emailForHash.toLowerCase()}`, env)
+      : null;
+
     await env.DB.prepare(
-      `INSERT INTO sso_profiles (auth0_sub, handle, display_name, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO sso_profiles (auth0_sub, vz_sub, handle, display_name, email_hash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(auth0_sub) DO UPDATE SET
+         vz_sub = COALESCE(sso_profiles.vz_sub, excluded.vz_sub),
          handle = excluded.handle,
          display_name = excluded.display_name,
+         email_hash = COALESCE(sso_profiles.email_hash, excluded.email_hash),
          updated_at = excluded.updated_at`
     )
-      .bind(auth.sub, nextHandle, nextDisplayName, nowIso, nowIso)
+      .bind(profileKey, auth.sub, nextHandle, nextDisplayName, emailHash, nowIso, nowIso)
       .run();
 
     // Best-effort sync of VZ Menfess-local ownership references when user renames their Menfess handle.
-    // Global VZ SSO identity (accounts.vz.gay / myaccount.vz.gay / profile.vz.gay) is NEVER touched.
+    // Global Akun VZ identity (accounts.vz.gay / myaccount.vz.gay / profile.vz.gay) is NEVER touched.
     if (previousHandle && previousHandle !== nextHandle) {
       try {
         await env.DB.prepare(
@@ -125,11 +134,10 @@ export async function onRequestPatch({ request, env }: PagesContext): Promise<Re
         handle: nextHandle,
         displayName: nextDisplayName,
         picture: auth.picture,
-        email: auth.email,
+        email: auth.email || auth.vzMail,
       },
     });
   } catch {
     return jsonResponse({ ok: false, error: 'PROFILE_UPDATE_FAILED' }, 500);
   }
 }
-

@@ -76,10 +76,7 @@ export function AlphaStatusModal({
             <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400 font-medium">
               <FlaskConical className="w-3.5 h-3.5 shrink-0" />
               <span>{ALPHA_STATUS.phaseLabel[lang]}</span>
-              <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
-                ·
-              </span>
-              <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100/80 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-700/50 font-mono font-semibold tabular-nums text-amber-800 dark:text-amber-300">
                 v{ALPHA_STATUS.version}
               </span>
               <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">

@@ -140,7 +140,7 @@ export const MENFESS_COPY = {
       cards: 'Kartu Visual',
       changelog: 'Changelog Alpha',
       legal: 'Legal & Abuse',
-      signIn: 'Masuk VZ SSO',
+      signIn: 'Masuk Akun VZ',
     },
     controls: {
       ecosystem: 'Ekosistem vz.gay',
@@ -151,7 +151,7 @@ export const MENFESS_COPY = {
       themeSystem: 'Sistem',
       themeLight: 'Terang',
       themeDark: 'Gelap',
-      storageD1: 'Cloudflare D1 Aktif',
+      storageD1: 'Sinkronisasi Aktif',
       storageLocal: 'Mode Lokal + Sinkron Tab',
     },
     timeline: {
@@ -205,7 +205,7 @@ export const MENFESS_COPY = {
       askScheduleSubmit: 'Jadwalkan ke Inbox',
       ownerPanelTitle: 'Kelola Inbox Pribadi',
       ownerSignInHint:
-        'Kirim pertanyaan tetap tanpa login. Masuk VZ SSO opsional untuk mengklaim @username, menjawab inbox pribadi, dan mengatur kata blokir.',
+        'Kirim pertanyaan tetap tanpa login. Masuk dengan Akun VZ opsional untuk mengklaim @username, menjawab inbox pribadi, dan mengatur kata blokir.',
       statusPending: 'Menunggu',
       statusAnswered: 'Dijawab',
       statusScheduled: 'Terjadwal',
@@ -229,7 +229,7 @@ export const MENFESS_COPY = {
     rooms: {
       title: 'Ruang Obrolan Tematik Anonim',
       subtitle:
-        'Bincang langsung per kanal topik ala Discord & tab Chat Republik Jomokerto dengan alias anonim atau VZ SSO.',
+        'Bincang langsung per kanal topik ala Discord & tab Chat Republik Jomokerto dengan alias anonim atau Akun VZ.',
       catCommunity: 'Umum & Komunitas',
       catEcosystem: 'Ekosistem & Karya',
       newRoomBtn: 'Buat Ruang',
@@ -271,15 +271,15 @@ export const MENFESS_COPY = {
       previewNote: 'Pratinjau Kanvas Langsung · 100% dirender lokal di browser',
     },
     sso: {
-      title: 'Masuk VZ SSO (Opsional)',
+      title: 'Masuk Akun VZ (Opsional)',
       subtitle:
-        'Anda tidak perlu login untuk mengirim menfess, Q&A, atau ikut chat anonim. Masuk dengan akun VZ untuk mengelola Inbox pribadi @username dan mode User.',
-      officialBtn: 'Buka Portal myaccount.vz.gay',
+        'Anda tidak perlu login untuk mengirim menfess, Q&A, atau ikut chat anonim. Masuk dengan Akun VZ untuk mengelola Inbox pribadi @username dan mode User.',
+      officialBtn: 'Buka Profil di myaccount.vz.gay',
       localHeading: 'Aktifkan Sesi @username di Browser Ini',
       usernameLabel: 'Username Khusus VZ Menfess',
       usernamePlaceholder: 'contoh: nabhan atau kreatorvz',
       handleScopeNote:
-        'Hanya berlaku di VZ Menfess (menfess.vz.gay). Bawaannya diambil otomatis dari sebelum @ email SSO Anda. Pengaturan username global ekosistem VZ dilakukan di myaccount.vz.gay & tampil di profile.vz.gay (segera hadir).',
+        'Hanya berlaku di VZ Menfess (menfess.vz.gay). Pengaturan profil & username global Akun VZ dilakukan melalui myaccount.vz.gay.',
       displayNameLabel: 'Nama Tampilan (Opsional)',
       displayNamePlaceholder: 'Nama profil singkat',
       activateBtn: 'Aktifkan Sesi @username',
@@ -311,7 +311,7 @@ export const MENFESS_COPY = {
       cards: 'Visual Cards',
       changelog: 'Alpha Changelog',
       legal: 'Legal & Abuse',
-      signIn: 'Sign In VZ SSO',
+      signIn: 'Sign In with VZ',
     },
     controls: {
       ecosystem: 'vz.gay Ecosystem',
@@ -322,7 +322,7 @@ export const MENFESS_COPY = {
       themeSystem: 'System',
       themeLight: 'Light',
       themeDark: 'Dark',
-      storageD1: 'Cloudflare D1 Active',
+      storageD1: 'Cloud Sync Active',
       storageLocal: 'Local + Cross-Tab Sync',
     },
     timeline: {
@@ -376,7 +376,7 @@ export const MENFESS_COPY = {
       askScheduleSubmit: 'Schedule to Inbox',
       ownerPanelTitle: 'Manage Personal Inbox',
       ownerSignInHint:
-        'Sending questions requires no login. Sign in with optional VZ SSO to claim your @username, answer inbox prompts, and configure blocked words.',
+        'Sending questions requires no login. Sign in with your optional VZ Account to claim your @username, answer inbox prompts, and configure blocked words.',
       statusPending: 'Pending',
       statusAnswered: 'Answered',
       statusScheduled: 'Scheduled',
@@ -400,7 +400,7 @@ export const MENFESS_COPY = {
     rooms: {
       title: 'Thematic Anonymous Chat Rooms',
       subtitle:
-        'Topic-organized chat channels inspired by Discord & Republik Jomokerto Chat with temporary anonymous aliases or VZ SSO.',
+        'Topic-organized chat channels inspired by Discord & Republik Jomokerto Chat with temporary anonymous aliases or your VZ Account.',
       catCommunity: 'General & Community',
       catEcosystem: 'Ecosystem & Creative',
       newRoomBtn: 'New Room',
@@ -442,15 +442,15 @@ export const MENFESS_COPY = {
       previewNote: 'Live Canvas Preview · 100% rendered locally in your browser',
     },
     sso: {
-      title: 'VZ SSO Sign-In (Optional)',
+      title: 'VZ Account Sign-In (Optional)',
       subtitle:
-        'You never need an account to send menfess, ask Q&A, or join anonymous rooms. Sign in with VZ SSO to manage your @username Inbox and User modes.',
-      officialBtn: 'Open myaccount.vz.gay Portal',
+        'You never need an account to send menfess, ask Q&A, or join anonymous rooms. Sign in with your VZ Account to manage your @username Inbox and User modes.',
+      officialBtn: 'Open Profile at myaccount.vz.gay',
       localHeading: 'Activate @username Session in This Browser',
       usernameLabel: 'VZ Menfess Handle Only',
       usernamePlaceholder: 'e.g. nabhan or vzcreator',
       handleScopeNote:
-        'Applies only to VZ Menfess (menfess.vz.gay). Defaults to the prefix before @ of your SSO email. Global VZ ecosystem username management lives on myaccount.vz.gay & profile.vz.gay (coming soon).',
+        'Applies only to VZ Menfess (menfess.vz.gay). Manage your global VZ Account profile and username at myaccount.vz.gay.',
       displayNameLabel: 'Display Name (Optional)',
       displayNamePlaceholder: 'Short profile display name',
       activateBtn: 'Activate @username Session',

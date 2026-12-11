@@ -18,24 +18,27 @@ run_worker_first = true
 [vars]
 APP_DOMAIN = "menfess.vz.gay"
 PARENT_PORTAL_DOMAIN = "vz.gay"
-AUTH0_DOMAIN = "accounts.vz.gay"
-AUTH0_CLIENT_ID = "PqjsixbM2v5m1x9BWakveyXx8GuXj0Im"
+VZ_ACCOUNTS_URL = "https://accounts.vz.gay"
+VZ_CLIENT_ID = "vzmenfess"
 ACCOUNT_DASHBOARD_URL = "https://myaccount.vz.gay"
 SPONSOR_DOMAIN = "jajanserver.com"
-VITE_AUTH0_DOMAIN = "accounts.vz.gay"
-VITE_AUTH0_CLIENT_ID = "PqjsixbM2v5m1x9BWakveyXx8GuXj0Im"
+VITE_VZ_ACCOUNTS_URL = "https://accounts.vz.gay"
+VITE_VZ_CLIENT_ID = "vzmenfess"
 VITE_SUPPORT_API_URL = "https://support.vz.gay"
 VITE_SUPPORT_TURNSTILE_SITE_KEY = "0x4AAAAAAGWaOorjmzmCqhEP"
 
 # Catatan Arsitektur VZ Menfess (Cloudflare Workers + Static Assets):
 # 1. Akses langsung *.workers.dev dinonaktifkan (workers_dev = false, preview_urls = false)
 #    dan diperkuat oleh pengecekan hostname di worker/index.ts (hanya menfess.vz.gay/*).
-# 2. Terapkan skema tabel D1 ke produksi:
-#    npx wrangler d1 execute vz_menfess_db --remote --file=./cloudflare/schema.sql
-# 3. (Opsional namun disarankan) Setel salt hash privat via Cloudflare Worker Secret:
-#    npx wrangler secret put SENDER_HASH_SALT
-# 4. Tiket laporan Abuse/DMCA dari /legal/abuse dikirim langsung ke Worker support.vz.gay
-#    (POST /api/public/tickets) menggunakan Cloudflare Turnstile (0x4AAAAAAGWaOorjmzmCqhEP).
+# 2. Terapkan migrasi aman sso_profiles ke D1 produksi (tanpa memutus data lama):
+#    npx wrangler d1 execute vz_menfess_db --remote --file=./cloudflare/migration_vz_accounts.sql
+# 3. Setel secret Worker di produksi:
+#    npx wrangler secret put INTERNAL_RPC_SECRET   # harus sama dengan INTERNAL_RPC_SECRET di vzdashboard
+#    npx wrangler secret put SENDER_HASH_SALT      # salt hash anonim
+# 4. Aktifkan Service Binding VZACCOUNTS setelah Worker `vzaccounts` dideploy (uncomment blok [[services]] di bawah):
+# [[services]]
+# binding = "VZACCOUNTS"
+# service = "vzaccounts"
 
 [[d1_databases]]
 binding = "DB"

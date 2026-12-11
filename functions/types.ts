@@ -36,12 +36,21 @@ export interface AssetsFetcher {
 
 export interface CloudflareEnv {
   ASSETS?: AssetsFetcher;
+  /** Cloudflare Worker Service Binding to `vzaccounts` (accounts.vz.gay) */
+  VZACCOUNTS?: AssetsFetcher;
   DB?: D1Database;
   MENFESS_KV?: KVNamespace;
   PORTAL_KV?: KVNamespace;
   ASSETS_BUCKET?: R2Bucket;
   APP_DOMAIN?: string;
   PARENT_PORTAL_DOMAIN?: string;
+  /** Canonical VZ Accounts OIDC issuer URL (e.g. https://accounts.vz.gay) */
+  VZ_ACCOUNTS_URL?: string;
+  /** OIDC public client_id registered in vzaccounts (default: vzmenfess) */
+  VZ_CLIENT_ID?: string;
+  /** Shared secret for internal Service Binding RPC from vzdashboard (myaccount.vz.gay) */
+  INTERNAL_RPC_SECRET?: string;
+  /** Optional legacy env fallbacks kept only for seamless transition */
   AUTH0_DOMAIN?: string;
   AUTH0_CLIENT_ID?: string;
   AUTH0_AUDIENCE?: string;

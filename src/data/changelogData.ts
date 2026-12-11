@@ -26,7 +26,7 @@ export interface ChangelogRelease {
 }
 
 export const ALPHA_STATUS = {
-  version: '0.1.0-alpha.9',
+  version: '0.1.0-alpha.10',
   phaseLabel: {
     id: 'Fase Alpha',
     en: 'Alpha Phase',
@@ -35,23 +35,23 @@ export const ALPHA_STATUS = {
     id: 'Pengembangan & pengujian aktif sebelum menuju tahap Beta.',
     en: 'Active development and testing prior to the Beta milestone.',
   },
-  releaseDate: '2026-11-29',
+  releaseDate: '2026-12-09',
   noticeTitle: {
     id: 'Tentang Rilis Alpha VZ Menfess',
     en: 'About the VZ Menfess Alpha Release',
   },
   noticeBody: {
-    id: 'menfess.vz.gay saat ini berada di fase Alpha. Fitur inti dapat langsung dicoba, sementara keamanan autentikasi VZ SSO (accounts.vz.gay), basis data D1, dan antarmuka terus disempurnakan dari masukan pengguna.',
-    en: 'menfess.vz.gay is currently in its Alpha phase. Core features are live for testing, while VZ SSO (accounts.vz.gay) security, D1 database schemas, and interfaces continue to evolve based on feedback.',
+    id: 'menfess.vz.gay saat ini berada di fase Alpha. Fitur inti dapat langsung dicoba, sementara integrasi Akun VZ (accounts.vz.gay), ringkasan dasbor myaccount.vz.gay, dan antarmuka terus disempurnakan dari masukan pengguna.',
+    en: 'menfess.vz.gay is currently in its Alpha phase. Core features are live for testing, while VZ Account (accounts.vz.gay) integration, myaccount.vz.gay summaries, and interfaces continue to evolve based on feedback.',
   },
   betaNotes: [
     {
-      id: 'Autentikasi VZ SSO kini terhubung resmi ke Auth0 (accounts.vz.gay) dengan verifikasi tanda tangan RS256 JWKS di sisi Cloudflare Worker.',
-      en: 'VZ SSO authentication is now integrated with official Auth0 (accounts.vz.gay) and server-side RS256 JWKS verification in Cloudflare Workers.',
+      id: 'Masuk Akun VZ kini terhubung langsung ke accounts.vz.gay dengan menjaga seluruh riwayat menfess dan kotak Q&A pengguna lama tetap utuh.',
+      en: 'VZ Account sign-in now connects directly to accounts.vz.gay while seamlessly keeping all legacy menfess posts and Q&A inbox history intact.',
     },
     {
-      id: 'Pengujian lanjutan Ruang Obrolan Tematik (/rooms), pembatasan laju Cloudflare KV, dan sinkronisasi migrasi tabel sso_profiles di D1 produksi.',
-      en: 'Extended production validation for Thematic Chat Rooms (/rooms), Cloudflare KV rate limiting, and D1 sso_profiles migrations.',
+      id: 'Ringkasan jumlah kiriman menfess & pesan Q&A Anda kini terhubung aman ke dasbor myaccount.vz.gay tanpa membuka identitas pengirim anonim.',
+      en: 'Your menfess post and Q&A message counts now sync securely with myaccount.vz.gay while preserving full anonymity of all senders.',
     },
     {
       id: 'Penyempurnaan performa mobile, aksesibilitas, serta konsistensi moderasi sebelum memasuki rilis Beta.',
@@ -62,41 +62,93 @@ export const ALPHA_STATUS = {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
-    version: '0.1.0-alpha.9',
-    date: '2026-11-29',
+    version: '0.1.0-alpha.10',
+    date: '2026-12-09',
     phase: 'alpha',
     isLatest: true,
     title: {
-      id: 'Perbaikan Auth0 SSO Infinite Loop, CSP Web Worker & Pembaruan Instan PWA',
-      en: 'Auth0 SSO Infinite Loop Fix, CSP Web Worker Support & Instant PWA Refresh',
+      id: 'Migrasi Penuh ke Akun VZ (accounts.vz.gay) & Integrasi Dasbor myaccount.vz.gay',
+      en: 'Full Migration to VZ Account (accounts.vz.gay) & myaccount.vz.gay Integration',
     },
     summary: {
-      id: 'Menuntaskan hang verifikasi sesi dan galat Invalid state setelah kembali dari accounts.vz.gay melalui izin CSP worker-src blob:, penyimpanan sesi localStorage + Refresh Token, penyelarasan URL callback, serta aktivasi cepat Service Worker.',
-      en: 'Resolves session verification hangs and Invalid state errors after returning from accounts.vz.gay via CSP worker-src blob: support, localStorage + Refresh Token caching, canonical callback URL alignment, and instant Service Worker activation.',
+      id: 'VZ Menfess kini menggunakan Akun VZ resmi di accounts.vz.gay secara penuh, menjaga kesinambungan riwayat kiriman & kotak Q&A pengguna lama, serta menghadirkan tautan profil langsung ke myaccount.vz.gay.',
+      en: 'VZ Menfess now signs in directly via official VZ Accounts at accounts.vz.gay, preserves legacy post and Q&A inbox continuity, and links profile management straight to myaccount.vz.gay.',
     },
     entries: [
       {
-        id: 'a9-auth0-fix',
-        category: 'fixed',
+        id: 'a10-vz-account',
+        category: 'security',
         title: {
-          id: 'Perbaikan Deadlock Web Worker Auth0 & Galat Invalid State',
-          en: 'Auth0 Web Worker Deadlock & Invalid State Recovery Fix',
+          id: 'Autentikasi Langsung Akun VZ (accounts.vz.gay)',
+          en: 'Direct VZ Account Sign-In (accounts.vz.gay)',
         },
         detail: {
-          id: 'Menambahkan worker-src/child-src blob: pada CSP Cloudflare Worker agar pertukaran token Auth0 tidak pernah tertahan, beralih ke cacheLocation="localstorage" + Refresh Token tanpa iframe fallback 60 detik, menyelaraskan redirect_uri & logout returnTo ke https://menfess.vz.gay/, serta menambahkan watchdog 8 detik dan tombol Reset Sesi Lokal di modal SSO.',
-          en: 'Added worker-src/child-src blob: to Cloudflare Worker CSP so Auth0 token exchange never deadlocks, switched to localStorage + Refresh Token without 60s iframe fallback, aligned redirect_uri & logout returnTo to https://menfess.vz.gay/, and added an 8s watchdog with Reset Local Session recovery in the SSO modal.',
+          id: 'Seluruh proses masuk dan pendaftaran beralih langsung ke Akun VZ resmi dengan perlindungan pertukaran kode modern dan pengikatan profil otomatis agar riwayat menfess, kotak Q&A, link privat, dan custom trigger pengguna lama tetap terhubung.',
+          en: 'Sign-in and registration now connect directly to official VZ Accounts with modern code verification and automatic profile continuity so legacy posts, Q&A boxes, private links, and custom triggers stay linked.',
+        },
+      },
+      {
+        id: 'a10-myaccount',
+        category: 'added',
+        title: {
+          id: 'Tombol Profil myaccount.vz.gay & Ringkasan Aktivitas Aman',
+          en: 'myaccount.vz.gay Profile Button & Privacy-Safe Activity Summary',
+        },
+        detail: {
+          id: 'Menambahkan pintasan Profil langsung ke https://myaccount.vz.gay di bilah atas, menu mobile, dan panel akun, serta menyediakan ringkasan jumlah kiriman menfess & pesan Q&A Anda secara privat ke myaccount.vz.gay.',
+          en: 'Added direct Profile shortcuts to https://myaccount.vz.gay in the top bar, mobile drawer, and account modal, alongside a private read-only summary of your menfess posts and Q&A counts for myaccount.vz.gay.',
+        },
+      },
+      {
+        id: 'a10-privacy-ux',
+        category: 'changed',
+        title: {
+          id: 'Penyederhanaan Antarmuka & Pembaruan Pengaturan @username Khusus Menfess',
+          en: 'Cleaner Public Interface & Menfess-Scoped @username Controls',
+        },
+        detail: {
+          id: 'Menyederhanakan tombol Alpha Version di bilah utilitas, memperketat privasi kotak masuk /@username agar hanya bisa dibaca pemilik sah, serta memastikan perubahan @handle di sini hanya berlaku di menfess.vz.gay.',
+          en: 'Simplified the Alpha Version indicator in the utility bar, locked /@username personal inboxes strictly to their verified owners, and ensured @handle changes here apply exclusively to menfess.vz.gay.',
+        },
+      },
+    ],
+  },
+  {
+    version: '0.1.0-alpha.9',
+    date: '2026-11-29',
+    phase: 'alpha',
+    isLatest: false,
+    title: {
+      id: 'Perbaikan Alur Masuk Akun & Pembaruan Instan Aplikasi PWA',
+      en: 'Sign-In Flow Reliability & Instant PWA Refresh',
+    },
+    summary: {
+      id: 'Menuntaskan kendala verifikasi sesi dan galat kedaluwarsa setelah kembali dari accounts.vz.gay serta mempercepat pembaruan otomatis aplikasi PWA.',
+      en: 'Resolved session verification hangs and expired state errors after returning from accounts.vz.gay alongside faster automatic PWA updates.',
+    },
+    entries: [
+      {
+        id: 'a9-session-fix',
+        category: 'fixed',
+        title: {
+          id: 'Pemulihan Sesi Masuk & Tombol Reset Sesi Lokal',
+          en: 'Sign-In Recovery & Local Session Reset',
+        },
+        detail: {
+          id: 'Menyelaraskan alamat kembali setelah masuk, membersihkan parameter kedaluwarsa dari bilah alamat secara otomatis, serta menambahkan batas tunggu 8 detik dan tombol Reset Sesi Lokal.',
+          en: 'Aligned post-login return paths, automatically stripped stale query parameters from the address bar, and added an 8-second safeguard with a Local Session Reset button.',
         },
       },
       {
         id: 'a9-pwa-cache',
         category: 'changed',
         title: {
-          id: 'Anti-Cache HTML SPA & Aktivasi Instan Service Worker PWA',
-          en: 'SPA HTML Cache Revalidation & Instant PWA Service Worker Activation',
+          id: 'Pembaruan Instan Bundel PWA Tanpa Memutus Proses Masuk',
+          en: 'Instant PWA Updates Without Interrupting Sign-In',
         },
         detail: {
-          id: 'Menambahkan Cache-Control: no-cache, must-revalidate pada dokumen HTML SPA di Worker, mengaktifkan skipWaiting & clientsClaim di Workbox, mengecualikan accounts.vz.gay dari cache Service Worker (NetworkOnly), serta memuat ulang bundel baru secara aman tanpa memotong callback OAuth.',
-          en: 'Enforced Cache-Control: no-cache, must-revalidate on Worker SPA HTML responses, enabled Workbox skipWaiting & clientsClaim, excluded accounts.vz.gay from SW caching (NetworkOnly), and added safe auto-refresh without interrupting active OAuth callbacks.',
+          id: 'Memastikan pengunjung selalu memperoleh pembaruan antarmuka terkini sambil mengecualikan proses masuk accounts.vz.gay dari cache luring.',
+          en: 'Ensured returning visitors receive the latest interface right away while keeping accounts.vz.gay sign-in traffic completely uncached.',
         },
       },
     ],
@@ -107,48 +159,48 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
     phase: 'alpha',
     isLatest: false,
     title: {
-      id: 'Integrasi Resmi Auth0 VZ SSO, Hardening Keamanan Menyeluruh & Perbaikan Bug Inti',
-      en: 'Official Auth0 VZ SSO Integration, Comprehensive Security Hardening & Core Bug Fixes',
+      id: 'Penguatan Keamanan Menyeluruh & Perbaikan 7 Bug Inti',
+      en: 'Comprehensive Security Hardening & 7 Core Bug Fixes',
     },
     summary: {
-      id: 'Mengaktifkan autentikasi Auth0 React SDK (accounts.vz.gay) beserta verifikasi JWT RS256 di server, penguncian brute-force PIN berbasis PBKDF2 + Cloudflare KV, proteksi CSRF/CSP, dan perbaikan 7 bug fungsional lintas modul.',
-      en: 'Integrates official Auth0 React SDK (accounts.vz.gay) with server-side RS256 JWT verification, PBKDF2 + Cloudflare KV PIN lockout protection, CSRF/CSP hardening, and 7 cross-module functional bug fixes.',
+      id: 'Memperkuat verifikasi identitas terverifikasi, penguncian percobaan PIN berlebih, perlindungan pengiriman lintas asal, dan memperbaiki 7 kendala fungsional lintas modul.',
+      en: 'Hardened verified account protection, added PIN brute-force lockout, strengthened cross-origin defenses, and resolved 7 cross-module functional issues.',
     },
     entries: [
       {
-        id: 'a8-auth0',
+        id: 'a8-identity',
         category: 'security',
         title: {
-          id: 'Integrasi Resmi Auth0 VZ SSO (accounts.vz.gay) & Verifikasi RS256 Server',
-          en: 'Official Auth0 VZ SSO (accounts.vz.gay) & Server-Side RS256 Verification',
+          id: 'Verifikasi Identitas Terverifikasi & Pemetaan Handle Unik',
+          en: 'Verified Identity Checks & Unique Handle Protection',
         },
         detail: {
-          id: 'Mengganti sesi lokal dengan Auth0 React SDK resmi serta verifikasi kriptografis RS256 JWKS di Cloudflare Worker, tabel D1 sso_profiles untuk pemetaan handle unik (/api/profile), dan penghapusan header/parameter identitas yang dapat dipalsukan.',
-          en: 'Replaced local sessions with the official Auth0 React SDK and Cloudflare Worker RS256 JWKS verification, added the D1 sso_profiles table for unique handle mapping (/api/profile), and removed spoofable identity headers and query parameters.',
+          id: 'Mengganti sesi lokal dengan verifikasi identitas kriptografis penuh dan pemetaan @handle unik khusus VZ Menfess sehingga identitas pengguna tidak dapat dipalsukan.',
+          en: 'Replaced local-only sessions with cryptographic identity verification and unique VZ Menfess @handle ownership so accounts cannot be impersonated.',
         },
       },
       {
-        id: 'a8-kv-crypto',
+        id: 'a8-lockout',
         category: 'security',
         title: {
-          id: 'Rate Limiting Cloudflare KV, PBKDF2 PIN Hashing & Perlindungan IDOR/Privasi',
-          en: 'Cloudflare KV Rate Limiting, PBKDF2 PIN Hashing & IDOR/Privacy Hardening',
+          id: 'Pembatasan Laju Kirim, Enkripsi PIN & Perlindungan Privasi Pesan',
+          en: 'Rate Limiting, Hardened PIN Protection & Message Privacy',
         },
         detail: {
-          id: 'Menerapkan pembatasan laju Cloudflare KV di seluruh endpoint tulis dan pengecekan PIN/Manage Key (lockout 5x salah), hashing PIN PBKDF2-SHA256 100k iterasi, penyaringan pesan tersembunyi/terjadwal di server, proteksi CSRF Same-Origin, header HSTS/CSP/X-Frame-Options: DENY, serta validasi URL HTTPS publik.',
-          en: 'Added Cloudflare KV rate limiting across all write and PIN/Manage Key endpoints (5-attempt lockout), 100k-iteration PBKDF2-SHA256 PIN hashing, server-side hidden/scheduled message filtering, Same-Origin CSRF checks, HSTS/CSP/X-Frame-Options: DENY headers, and public HTTPS-only URL validation.',
+          id: 'Menerapkan pembatasan laju untuk mencegah spam, penguncian otomatis setelah 5 kali salah PIN/Kode Pengelola, penyaringan pesan terjadwal/tersembunyi, serta validasi tautan HTTPS publik.',
+          en: 'Added anti-spam rate limits, automatic lockout after 5 failed PIN/Management Key attempts, strict filtering of scheduled/hidden items, and public HTTPS-only link validation.',
         },
       },
       {
         id: 'a8-bugs',
         category: 'fixed',
         title: {
-          id: 'Perbaikan 7 Bug Fungsional: Terbitkan Sekarang, Cross-Post Q&A, Paginasi & Slow-Mode',
-          en: '7 Core Bug Fixes: Publish Now, Q&A Cross-Post, Pagination & Server-Side Slow-Mode',
+          id: 'Perbaikan 7 Bug Fungsional: Terbitkan Sekarang, Cross-Post Q&A & Slow-Mode',
+          en: '7 Core Bug Fixes: Publish Now, Q&A Cross-Post & Slow-Mode',
         },
         detail: {
-          id: 'Menghubungkan tombol "Terbitkan Sekarang" menfess terjadwal ke D1, meneruskan teks pertanyaan saat cross-post jawaban Q&A, memperbaiki pemotongan pesan ruang chat/balasan lama, validasi slug/parent reply, reset state PIN saat pindah link, dan penegakan slow-mode serta anti-duplikat reaksi di server.',
-          en: 'Wired scheduled menfess "Publish Now" to D1, passed question text during Q&A cross-posting, fixed chat room & reply pagination cutoffs, enforced slug/parent validation, reset PIN state on slug change, and enforced slow-mode and reaction deduplication server-side.',
+          id: 'Menghubungkan tombol "Terbitkan Sekarang" menfess terjadwal secara penuh, meneruskan teks pertanyaan saat cross-post jawaban Q&A, memperbaiki tampilan pesan lama di Ruang Chat, serta mencegah duplikasi reaksi.',
+          en: 'Fully wired scheduled menfess "Publish Now", carried question context into cross-posted Q&A answers, fixed older message pagination in Chat Rooms, and prevented duplicate reactions.',
         },
       },
     ],
@@ -175,8 +227,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: 'Multi-OS & Multi-Browser PWA + In-App Install Prompt',
         },
         detail: {
-          id: 'Menambahkan Web App Manifest lengkap, Service Worker caching aman (bypass /api/*), ikon PNG 192px/512px, maskable Android, apple-touch-icon 180px iOS, indikator Mode Offline, serta tombol Install App di UtilityBar & Drawer Mobile dengan panduan khusus iOS Safari, macOS Safari, dan Firefox.',
-          en: 'Added a complete Web App Manifest, API-safe Service Worker caching, 192px/512px PNG icons, Android maskable icon, 180px iOS apple-touch-icon, Offline Mode notice, and Install App buttons in UtilityBar & Mobile Drawer with tailored iOS/macOS Safari and Firefox guides.',
+          id: 'Menambahkan Web App Manifest lengkap, ikon PNG 192px/512px, maskable Android, apple-touch-icon 180px iOS, indikator Mode Offline, serta tombol Install App di bilah utilitas & Drawer Mobile dengan panduan khusus iOS Safari, macOS Safari, dan Firefox.',
+          en: 'Added a complete Web App Manifest, 192px/512px PNG icons, Android maskable icon, 180px iOS apple-touch-icon, Offline Mode notice, and Install App buttons with tailored iOS/macOS Safari and Firefox guides.',
         },
       },
       {
@@ -187,20 +239,20 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: 'Mobile Bottom Tab Bar & Cross-Device Touch Ergonomics',
         },
         detail: {
-          id: 'Menambahkan navigasi bawah ibu jari untuk 5 modul inti dengan safe-area inset iOS, target sentuh minimal 44px, pencegahan auto-zoom input iOS Safari, tinggi viewport dinamis (dvh) di Ruang Chat & Drawer, serta sinkronisasi warna status bar tema Terang/Gelap.',
-          en: 'Added a 5-tab thumb-zone bottom bar with iOS safe-area insets, >=44px touch targets, iOS Safari input auto-zoom prevention, dynamic dvh sizing in Chat Rooms & Drawer, and live Light/Dark theme-color bar sync.',
+          id: 'Menambahkan navigasi bawah ibu jari untuk 5 modul inti dengan safe-area inset iOS, target sentuh minimal 44px, pencegahan auto-zoom input iOS Safari, serta sinkronisasi warna status bar tema Terang/Gelap.',
+          en: 'Added a 5-tab thumb-zone bottom bar with iOS safe-area insets, >=44px touch targets, iOS Safari input auto-zoom prevention, and live Light/Dark theme-color bar sync.',
         },
       },
       {
         id: 'a7-seo',
         category: 'changed',
         title: {
-          id: 'SEO Per Rute, OpenGraph Lokal, JSON-LD & Noindex Link Privat',
-          en: 'Per-Route SEO, Local OpenGraph Banner, JSON-LD & Private Link Noindex',
+          id: 'SEO Per Rute, Kartu Sosial & Perlindungan Indeks Link Privat',
+          en: 'Per-Route SEO, Social Cards & Private Link Noindex Protection',
         },
         detail: {
-          id: 'Memperbarui title, deskripsi, canonical, hreflang ID/EN, BreadcrumbList JSON-LD, dan kartu sosial secara dinamis per rute, memperbaiki URL og-banner.jpg lokal, memperbarui sitemap.xml, serta menambahkan X-Robots-Tag noindex otomatis untuk /q/, /m/, /c/, /k/, dan /s/*.',
-          en: 'Dynamically syncs per-route titles, descriptions, canonical URLs, ID/EN hreflang, BreadcrumbList JSON-LD, and social cards, points og-banner.jpg locally, updates sitemap.xml, and enforces automatic X-Robots-Tag noindex on /q/, /m/, /c/, /k/, and /s/*.',
+          id: 'Memperbarui judul, deskripsi, tautan kanonis, dan kartu sosial secara dinamis per halaman serta memastikan seluruh tautan privat (/q/, /m/, /c/, /k/, /s/) tidak diindeks mesin pencari.',
+          en: 'Dynamically updates titles, descriptions, canonical URLs, and social cards per page while keeping all private links (/q/, /m/, /c/, /k/, /s/) excluded from search engines.',
         },
       },
     ],
@@ -222,12 +274,12 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
         id: 'a6-indicator',
         category: 'added',
         title: {
-          id: 'Indikator Alpha Version di UtilityBar',
-          en: 'Alpha Version Indicator in UtilityBar',
+          id: 'Indikator Alpha Version di Bilah Utilitas',
+          en: 'Alpha Version Indicator in Utility Bar',
         },
         detail: {
-          id: 'Tombol status Alpha dengan ikon khusus yang selalu mudah diakses di desktop maupun mobile tanpa mengganggu navigasi utama.',
-          en: 'Dedicated Alpha status trigger button accessible across desktop and mobile without crowding the primary top navigation bar.',
+          id: 'Tombol status Alpha ringkas yang selalu mudah diakses di desktop maupun mobile tanpa mengganggu navigasi utama.',
+          en: 'Compact Alpha status trigger accessible across desktop and mobile without crowding the primary top navigation bar.',
         },
       },
       {
@@ -246,12 +298,12 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
         id: 'a6-page',
         category: 'added',
         title: {
-          id: 'Halaman ChangelogPage (/changelog) & Tautan Footer',
-          en: 'ChangelogPage (/changelog) & Footer Access Link',
+          id: 'Halaman Changelog (/changelog) & Tautan Footer',
+          en: 'Changelog Page (/changelog) & Footer Access Link',
         },
         detail: {
-          id: 'Kronologi riwayat perubahan sejak 0.1.0-alpha.1 dilengkapi filter kategori (Fitur Baru, Perbaikan, Infrastruktur & Keamanan), pencarian real-time, dan tautan akses di footer.',
-          en: 'Full release chronology since 0.1.0-alpha.1 featuring category filter tabs (New Features, Fixes, Infrastructure & Security), live search, and a footer link.',
+          id: 'Kronologi riwayat perubahan sejak 0.1.0-alpha.1 dilengkapi filter kategori, pencarian real-time, dan tautan akses di footer.',
+          en: 'Full release chronology since 0.1.0-alpha.1 featuring category filter tabs, live search, and a footer link.',
         },
       },
     ],
@@ -265,16 +317,16 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
       en: 'Custom Trigger Words (!word / word!) & Audience Circles',
     },
     summary: {
-      id: 'Pengguna VZ SSO kini dapat mereservasi kata trigger unik (3–63 karakter), mengatur izin pakai tag, dan membatasi audiens postingan layaknya grup teman dekat.',
-      en: 'VZ SSO users can now reserve unique trigger words (3–63 chars), manage tag usage permissions, and scope post readership like close-friends circles.',
+      id: 'Pengguna Akun VZ kini dapat mereservasi kata trigger unik (3–63 karakter), mengatur izin pakai tag, dan membatasi audiens postingan layaknya grup teman dekat.',
+      en: 'VZ Account users can now reserve unique trigger words (3–63 chars), manage tag usage permissions, and scope post readership like close-friends circles.',
     },
     entries: [
       {
         id: 'a5-reserve',
         category: 'added',
         title: {
-          id: 'Reservasi Kata Trigger Kustom Unik Khusus VZ SSO',
-          en: 'Unique Custom Trigger Word Reservations for VZ SSO',
+          id: 'Reservasi Kata Trigger Kustom Unik',
+          en: 'Unique Custom Trigger Word Reservations',
         },
         detail: {
           id: 'Klaim kata dasar 3–63 karakter (huruf kecil, angka, -, _) dengan cek ketersediaan otomatis. Posisi tanda seru (!kata atau kata!) bersifat kosmetik dan bebas diubah tanpa memengaruhi reservasi unik.',
@@ -301,20 +353,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: 'Supported on Public Timeline & Private Menfess Boards (/m/)',
         },
         detail: {
-          id: 'Komposer Linimasa Publik dan tautan privat /m/$slug memuat trigger kustom yang berhak dipakai beserta filter topik otomatis tanpa membocorkan identitas SSO pembuat link privat.',
+          id: 'Komposer Linimasa Publik dan tautan privat /m/$slug memuat trigger kustom yang berhak dipakai beserta filter topik otomatis tanpa membocorkan identitas pembuat link privat.',
           en: 'Both the Public Timeline and /m/$slug private boards support authorized custom triggers and automatic topic filtering while keeping private-link creators fully anonymous.',
-        },
-      },
-      {
-        id: 'a5-api-d1',
-        category: 'changed',
-        title: {
-          id: 'Endpoint /api/triggers & Migrasi Skema Cloudflare D1',
-          en: '/api/triggers Endpoint & Cloudflare D1 Schema Migration',
-        },
-        detail: {
-          id: 'Menambahkan tabel custom_triggers, kolom audiens pada menfess_posts, skrip migrasi inkremental, serta fallback aman apabila database produksi belum dimigrasi.',
-          en: 'Added the custom_triggers table, audience columns on menfess_posts, an incremental migration script, and safe Worker fallbacks for unmigrated databases.',
         },
       },
     ],
@@ -328,8 +368,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
       en: 'Critical Fixes for Private Links, /@username Routing & Card Preview',
     },
     summary: {
-      id: 'Menyelesaikan layar kosong pada tautan privat, memperbaiki encoding /%40 pada Inbox pribadi, memperbaiki rasio kanvas Studio Kartu, dan menambah Error Boundary.',
-      en: 'Resolved blank screens on private links, fixed /%40 encoding on personal inboxes, corrected Card Studio aspect-ratio previews, and added an Error Boundary.',
+      id: 'Menyelesaikan layar kosong pada tautan privat, memperbaiki encoding /%40 pada Inbox pribadi, memperbaiki rasio kanvas Studio Kartu, dan menambah layar pemulihan otomatis.',
+      en: 'Resolved blank screens on private links, fixed /%40 encoding on personal inboxes, corrected Card Studio aspect-ratio previews, and added automatic error recovery.',
     },
     entries: [
       {
@@ -340,8 +380,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: 'Blank Screen on Private Links (/q/, /m/, /c/, /k/)',
         },
         detail: {
-          id: 'Memindahkan seluruh hook useMemo di atas kondisi early return sehingga menghilangkan galat render React #310 saat tautan privat dibuka langsung atau di tab baru.',
-          en: 'Moved all useMemo hooks above early loading/not-found returns, eliminating React Error #310 when opening private links directly or in new tabs.',
+          id: 'Memperbaiki urutan pemuatan halaman sehingga tautan privat selalu terbuka mulus saat diakses langsung maupun di tab baru.',
+          en: 'Fixed page lifecycle ordering so private links always load cleanly when opened directly or in new tabs.',
         },
       },
       {
@@ -352,8 +392,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: '/@username Inbox Routes Turning into /%40 & Falling Back Home',
         },
         detail: {
-          id: 'Worker kini menyajikan index.html langsung untuk rute SPA (termasuk /@handle dan username bertitik), router mendekode %40 serta menormalisasi URL kembali ke /@handle, dan komposer Inbox tersinkronisasi otomatis.',
-          en: 'The Worker now serves index.html directly for SPA routes (including /@handle and dotted handles), the router decodes %40 and normalizes back to /@handle, and the Inbox composer syncs automatically.',
+          id: 'Menormalisasi alamat /@username (termasuk username bertitik) secara otomatis agar langsung menampilkan halaman kirim pesan ke tujuan dengan rapi.',
+          en: 'Automatically normalizes /@username paths (including dotted handles) so target messaging pages open seamlessly.',
         },
       },
       {
@@ -364,20 +404,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: 'Visual Card Studio Aspect Ratio Preview (1:1, 4:5, 9:16)',
         },
         detail: {
-          id: 'Menerapkan bingkai rasio aspek eksplisit dengan latar panggung kontras agar perbedaan bentuk kartu langsung terlihat akurat sebelum ekspor PNG 1080p.',
-          en: 'Applied explicit CSS aspect-ratio framing with a contrasting stage backdrop so ratio switches visibly match the 1080p PNG export dimensions.',
-        },
-      },
-      {
-        id: 'a4-boundary',
-        category: 'added',
-        title: {
-          id: 'Pengaman AppErrorBoundary Tingkat Aplikasi',
-          en: 'Application-Level AppErrorBoundary Recovery',
-        },
-        detail: {
-          id: 'Menampilkan layar pemulihan ramah pengguna (Coba Lagi / Kembali ke Linimasa) agar kesalahan tak terduga tidak pernah menghasilkan layar kosong.',
-          en: 'Displays a user-friendly recovery screen (Retry / Back to Timeline) so unexpected runtime issues never produce a blank screen.',
+          id: 'Menerapkan bingkai rasio aspek eksplisit dengan latar kontras agar perbedaan bentuk kartu langsung terlihat akurat sebelum ekspor PNG 1080p.',
+          en: 'Applied explicit aspect-ratio framing with a contrasting backdrop so ratio switches visibly match the 1080p PNG export dimensions.',
         },
       },
     ],
@@ -387,36 +415,24 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
     date: '2026-11-28',
     phase: 'alpha',
     title: {
-      id: 'Migrasi Cloudflare Workers + Static Assets & Penguncian Domain',
-      en: 'Cloudflare Workers + Static Assets Migration & Strict Domain Lock',
+      id: 'Penguncian Domain Resmi menfess.vz.gay & Header Keamanan',
+      en: 'Official menfess.vz.gay Domain Lock & Security Headers',
     },
     summary: {
-      id: 'Memigrasikan infrastruktur ke Cloudflare Workers terpadu dengan binding D1/KV dan mengunci akses produksi eksklusif pada menfess.vz.gay/*.',
-      en: 'Migrated deployment to a unified Cloudflare Worker with Static Assets, D1/KV bindings, and strict production routing locked to menfess.vz.gay/*.',
+      id: 'Mengunci akses layanan secara eksklusif pada domain resmi menfess.vz.gay dengan perlindungan keamanan modern.',
+      en: 'Locked production access exclusively to the official menfess.vz.gay domain with modern security protections.',
     },
     entries: [
-      {
-        id: 'a3-worker',
-        category: 'changed',
-        title: {
-          id: 'Migrasi ke Cloudflare Workers dengan Static Assets (vzmenfess)',
-          en: 'Migration to Cloudflare Workers with Static Assets (vzmenfess)',
-        },
-        detail: {
-          id: 'Menyatukan aset statis Vite dan seluruh endpoint API (/api/*) dalam satu Worker kompatibel penuh dengan Cloudflare Workers Builds (npx wrangler deploy) beserta binding D1 dan KV.',
-          en: 'Unified Vite static assets and all /api/* endpoints inside a single Worker compatible with Cloudflare Workers Builds (npx wrangler deploy) with D1 and KV bindings.',
-        },
-      },
       {
         id: 'a3-domain-guard',
         category: 'security',
         title: {
-          id: 'Pembatasan Akses Eksklusif menfess.vz.gay/*',
-          en: 'Strict Domain Guard Locked to menfess.vz.gay/*',
+          id: 'Pembatasan Akses Eksklusif menfess.vz.gay',
+          en: 'Strict Domain Guard Locked to menfess.vz.gay',
         },
         detail: {
-          id: 'Menonaktifkan subdomain bawaan *.workers.dev dan preview URL publik, serta menolak host selain menfess.vz.gay (kecuali loopback lokal) dengan respons 404 dan header keamanan standar.',
-          en: 'Disabled default *.workers.dev and public preview URLs, rejecting non-menfess.vz.gay hosts (except local loopback) with 404 plus hardened security headers.',
+          id: 'Memastikan seluruh layanan hanya dapat diakses melalui domain resmi menfess.vz.gay dengan perlindungan keamanan browser standar.',
+          en: 'Ensures the platform is served exclusively on the official menfess.vz.gay domain with hardened browser security headers.',
         },
       },
     ],
@@ -454,20 +470,20 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: 'Zero Creator Identity Leak & Secret Management Key',
         },
         detail: {
-          id: 'Identitas akun VZ SSO pembuat tidak pernah tampil di halaman tautan maupun respons publik API. Kepemilikan diverifikasi lewat hash SHA-256, Kode Pengelola Rahasia, dan brankas tersinkron.',
-          en: 'Creator VZ SSO identities never appear on shared pages or public API payloads. Ownership is verified via SHA-256 hashes, a Secret Management Key, and synced vault access.',
+          id: 'Identitas akun pembuat tidak pernah tampil di halaman tautan publik. Kepemilikan diverifikasi lewat perlindungan satu arah, Kode Pengelola Rahasia, dan brankas tersinkron.',
+          en: 'Creator identities never appear on shared pages. Ownership is verified through one-way protection, a Secret Management Key, and synced vault access.',
         },
       },
       {
         id: 'a2-controls',
         category: 'added',
         title: {
-          id: 'Setelan Visibilitas, Masa Aktif, PIN Opsional & Persistensi D1',
-          en: 'Visibility Controls, Expiry, Optional PIN & D1 Persistence',
+          id: 'Setelan Visibilitas, Masa Aktif & PIN Opsional',
+          en: 'Visibility Controls, Expiry & Optional PIN',
         },
         detail: {
-          id: 'Pilihan slug acak/kustom, 3 mode visibilitas (Hanya Pemilik, Terjawab/Disetujui Tampil, Semua Pemegang Link), masa aktif (selamanya/24j/7h/30h), PIN 4–12 karakter, tombol tutup manual, dan tabel D1 khusus.',
-          en: 'Random or custom slugs, 3 visibility modes (Owner Only, Answered/Approved Public, All Link Holders), expiry presets, 4–12 char PIN protection, manual close/reopen, and dedicated D1 tables.',
+          id: 'Pilihan slug acak/kustom, 3 mode visibilitas (Hanya Pemilik, Terjawab/Disetujui Tampil, Semua Pemegang Link), masa aktif (selamanya/24j/7h/30h), PIN 4–12 karakter, serta tombol tutup manual.',
+          en: 'Random or custom slugs, 3 visibility modes (Owner Only, Answered/Approved Public, All Link Holders), expiry presets, 4–12 char PIN protection, and manual close/reopen.',
         },
       },
     ],
@@ -505,8 +521,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: 'Q&A Inbox (4-Mode Random Pool & /@username Personal Boxes)',
         },
         detail: {
-          id: 'Kirim pertanyaan tanpa wajib login ke kolam acak atau halaman pribadi /@username, penerbitan jawaban silang ke Linimasa, serta filter kata blokir pribadi via VZ SSO opsional.',
-          en: 'Send questions with zero login to the random pool or personal /@username boxes, cross-post answers to the Timeline, and manage personal muted words with optional VZ SSO.',
+          id: 'Kirim pertanyaan tanpa wajib login ke kolam acak atau halaman pribadi /@username, penerbitan jawaban silang ke Linimasa, serta filter kata blokir pribadi via Akun VZ opsional.',
+          en: 'Send questions with zero login to the random pool or personal /@username boxes, cross-post answers to the Timeline, and manage personal muted words with an optional VZ Account.',
         },
       },
       {
@@ -529,8 +545,8 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
           en: '.gay TLD Safety Moderation, PII Redaction & vz.gay Integration',
         },
         detail: {
-          id: 'Moderasi anti-kekerasan & sensor data pribadi otomatis, formulir pelaporan terhubung ke support.vz.gay, switcher ekosistem vz.gay, dwibahasa ID/EN, tema Sistem/Terang/Gelap, serta penyimpanan hibrida D1 + KV + lokal.',
-          en: 'Anti-abuse moderation & one-click PII redaction, abuse reporting integrated with support.vz.gay, vz.gay ecosystem switcher, ID/EN bilingual UI, System/Light/Dark themes, and hybrid D1 + KV + local storage.',
+          id: 'Moderasi anti-kekerasan & sensor data pribadi otomatis, formulir pelaporan terhubung ke support.vz.gay, switcher ekosistem vz.gay, dwibahasa ID/EN, tema Sistem/Terang/Gelap, serta sinkronisasi cepat.',
+          en: 'Anti-abuse moderation & one-click PII redaction, abuse reporting integrated with support.vz.gay, vz.gay ecosystem switcher, ID/EN bilingual UI, System/Light/Dark themes, and fast sync.',
         },
       },
     ],
@@ -551,7 +567,7 @@ export function getCategoryLabel(category: ChangelogCategory, lang: Language): s
   const labels: Record<ChangelogCategory, LocalizedText> = {
     added: { id: 'Fitur Baru', en: 'Added' },
     fixed: { id: 'Perbaikan', en: 'Fixed' },
-    changed: { id: 'Infrastruktur & Perubahan', en: 'Infrastructure & Changed' },
+    changed: { id: 'Pembaruan & Peningkatan', en: 'Updates & Improvements' },
     security: { id: 'Keamanan & Privasi', en: 'Security & Privacy' },
   };
   return labels[category][lang];

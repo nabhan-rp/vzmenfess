@@ -61,9 +61,9 @@ export default function App() {
     anonAlias,
     isAuthLoading,
     authError,
-    loginWithAuth0,
-    signupWithAuth0,
-    logoutWithAuth0,
+    loginWithVzAccount,
+    signupWithVzAccount,
+    logoutWithVzAccount,
     resetLocalAuthSession,
     updateProfileHandle,
     addBlockedWord,
@@ -382,9 +382,9 @@ export default function App() {
         isLoading={isAuthLoading}
         authError={authError}
         onClose={() => setSsoModalOpen(false)}
-        onLoginAuth0={loginWithAuth0}
-        onSignupAuth0={signupWithAuth0}
-        onLogoutAuth0={logoutWithAuth0}
+        onLoginVz={loginWithVzAccount}
+        onSignupVz={signupWithVzAccount}
+        onLogoutVz={logoutWithVzAccount}
         onResetSession={resetLocalAuthSession}
         onUpdateHandle={updateProfileHandle}
         onHandleRenamed={(previousHandle, nextHandle) => {

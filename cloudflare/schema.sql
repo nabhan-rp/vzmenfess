@@ -166,10 +166,13 @@ CREATE INDEX IF NOT EXISTS idx_custom_triggers_owner
 CREATE INDEX IF NOT EXISTS idx_custom_triggers_scope
   ON custom_triggers (usage_scope, created_at DESC);
 
--- Verified Auth0 SSO Profiles (accounts.vz.gay)
--- Maps cryptographic Auth0 subject (`sub`) to a unique VZ Menfess @handle.
+-- Verified Akun VZ Profiles (accounts.vz.gay)
+-- Keeps `auth0_sub` as PRIMARY KEY for seamless backward compatibility with existing users,
+-- while adding optional `vz_sub` so users signing in via accounts.vz.gay stay linked to all
+-- historical menfess_posts, qa_messages, custom_triggers, and private_links.
 CREATE TABLE IF NOT EXISTS sso_profiles (
   auth0_sub TEXT PRIMARY KEY,
+  vz_sub TEXT DEFAULT NULL,
   handle TEXT NOT NULL UNIQUE,
   display_name TEXT DEFAULT NULL,
   email_hash TEXT DEFAULT NULL,
@@ -180,8 +183,17 @@ CREATE TABLE IF NOT EXISTS sso_profiles (
 CREATE INDEX IF NOT EXISTS idx_sso_profiles_handle
   ON sso_profiles (handle);
 
--- Migration helper for existing live D1 databases (run once if menfess_posts already existed):
--- ALTER TABLE menfess_posts ADD COLUMN audience_scope TEXT NOT NULL DEFAULT 'everyone';
--- ALTER TABLE menfess_posts ADD COLUMN audience_handles_json TEXT NOT NULL DEFAULT '[]';
--- ALTER TABLE menfess_posts ADD COLUMN author_sso_handle TEXT DEFAULT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sso_profiles_vz_sub
+  ON sso_profiles (vz_sub) WHERE vz_sub IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_sso_profiles_email_hash
+  ON sso_profiles (email_hash);
+
+-- Migration helper for existing live D1 databases:
+-- 1. If migrating from legacy Auth0 to Akun VZ, run:
+--    npx wrangler d1 execute vz_menfess_db --remote --file=./cloudflare/migration_vz_accounts.sql
+-- 2. If menfess_posts already existed before custom triggers:
+--    ALTER TABLE menfess_posts ADD COLUMN audience_scope TEXT NOT NULL DEFAULT 'everyone';
+--    ALTER TABLE menfess_posts ADD COLUMN audience_handles_json TEXT NOT NULL DEFAULT '[]';
+--    ALTER TABLE menfess_posts ADD COLUMN author_sso_handle TEXT DEFAULT NULL;
 

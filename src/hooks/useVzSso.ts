@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAuth0 } from '@auth0/auth0-react';
-import {
-  clearLocalAuth0Cache,
-  getAuthHeaders,
-  getCanonicalAuthRedirectUri,
-  registerAuthTokenProvider,
-  stripOAuthParamsFromCurrentUrl,
-  stripOAuthParamsFromPath,
-} from '../lib/authSession';
+import { getAuthHeaders, registerAuthTokenProvider } from '../lib/authSession';
 import { sanitizeHandleInput } from '../lib/moderation';
+import {
+  clearActiveVzSession,
+  getActiveVzSession,
+  logoutVzOidc,
+  processVzOidcCallback,
+  saveActiveVzSession,
+  startVzOidcLogin,
+  type VzOidcSession,
+} from '../lib/vzOidc';
 import type { VzSsoAccount } from '../types/menfess';
 
 const BLOCKED_WORDS_PREFIX = 'vz_menfess_blocked_words_v2:';
@@ -51,6 +52,7 @@ function deriveFallbackHandle(user: {
   nickname?: string;
   preferred_username?: string;
   email?: string;
+  vz_mail?: string;
   name?: string;
   sub?: string;
 }): string {
@@ -58,6 +60,7 @@ function deriveFallbackHandle(user: {
     user.preferred_username,
     user.nickname,
     user.email ? user.email.split('@')[0] : undefined,
+    user.vz_mail ? user.vz_mail.split('@')[0] : undefined,
     user.name ? user.name.replace(/\s+/g, '.') : undefined,
   ];
   for (const raw of candidates) {
@@ -69,20 +72,42 @@ function deriveFallbackHandle(user: {
   return `vz_${suffix || 'member'}`;
 }
 
-export function useVzSso() {
-  const {
-    isLoading: isAuthLoading,
-    isAuthenticated,
-    error: authError,
-    user,
-    loginWithRedirect,
-    logout: auth0Logout,
-    getIdTokenClaims,
-    getAccessTokenSilently,
-  } = useAuth0();
+function buildAccountFromSession(session: VzOidcSession): VzSsoAccount {
+  const fallbackHandle = deriveFallbackHandle(session.user);
+  const resolvedHandle = session.profile?.handle || fallbackHandle;
+  const resolvedDisplay = (
+    session.profile?.displayName ||
+    session.user.name ||
+    session.user.preferred_username ||
+    resolvedHandle
+  ).slice(0, 64);
 
-  const [account, setAccount] = useState<VzSsoAccount>(EMPTY_ACCOUNT);
-  const [callbackErrorText, setCallbackErrorText] = useState<string | null>(null);
+  return {
+    isAuthenticated: true,
+    sub: session.profile?.sub || session.user.sub,
+    username: resolvedHandle,
+    displayName: resolvedDisplay,
+    email: session.profile?.email || session.user.email || session.user.vz_mail,
+    picture: session.profile?.picture || session.user.picture,
+    blockedWords: readBlockedWords(session.user.sub),
+  };
+}
+
+export function useVzSso() {
+  const [session, setSession] = useState<VzOidcSession | null>(() => getActiveVzSession());
+  const [account, setAccount] = useState<VzSsoAccount>(() => {
+    const initial = getActiveVzSession();
+    return initial ? buildAccountFromSession(initial) : EMPTY_ACCOUNT;
+  });
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return (
+      window.location.pathname.replace(/\/+$/, '') === '/auth/callback' ||
+      (params.has('code') && params.has('state'))
+    );
+  });
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [anonAlias, setAnonAliasState] = useState<string>(() => {
     try {
@@ -96,100 +121,93 @@ export function useVzSso() {
     return generateRandomAlias();
   });
 
-  const isAuthRef = useRef(isAuthenticated);
-  isAuthRef.current = isAuthenticated;
+  const sessionRef = useRef<VzOidcSession | null>(session);
+  sessionRef.current = session;
 
-  // Clean up any leftover OAuth callback params if Auth0 reported an error so reloads never loop
+  // Handle OIDC PKCE callback on mount (if returning from accounts.vz.gay)
   useEffect(() => {
-    if (isAuthLoading) return;
-    if (authError) {
-      setCallbackErrorText(authError.message || 'AUTH0_CALLBACK_ERROR');
-      stripOAuthParamsFromCurrentUrl();
-    } else if (isAuthenticated) {
-      setCallbackErrorText(null);
-      stripOAuthParamsFromCurrentUrl();
-    }
-  }, [isAuthLoading, isAuthenticated, authError]);
+    let cancelled = false;
 
-  // Register cryptographic Auth0 ID token getter for all client stores
+    const runCallback = async () => {
+      const result = await processVzOidcCallback();
+      if (cancelled) return;
+
+      if (result.handled) {
+        if (result.ok) {
+          setSession(result.session);
+          setAccount(buildAccountFromSession(result.session));
+          setAuthError(null);
+        } else {
+          setAuthError(result.error);
+        }
+      }
+      setIsAuthLoading(false);
+    };
+
+    void runCallback();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Register active OIDC ID token getter for all client stores
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!session) {
       registerAuthTokenProvider(null);
       return;
     }
 
     registerAuthTokenProvider(async () => {
-      if (!isAuthRef.current) return null;
-      try {
-        let claims = await getIdTokenClaims();
-        const nowSec = Math.floor(Date.now() / 1000);
-        if (!claims?.__raw || (typeof claims.exp === 'number' && claims.exp - nowSec < 60)) {
-          await Promise.race([
-            getAccessTokenSilently({ cacheMode: 'on' }),
-            new Promise<never>((_, reject) =>
-              window.setTimeout(() => reject(new Error('TOKEN_REFRESH_TIMEOUT')), 5000)
-            ),
-          ]);
-          claims = await getIdTokenClaims();
-        }
-        return claims?.__raw || null;
-      } catch {
-        // Fallback to cached raw ID token if silent refresh failed transiently
-        try {
-          const fallbackClaims = await getIdTokenClaims();
-          return fallbackClaims?.__raw || null;
-        } catch {
-          return null;
-        }
+      const current = sessionRef.current || getActiveVzSession();
+      if (!current) return null;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (current.expiresAt <= nowSec + 10) {
+        clearActiveVzSession();
+        setSession(null);
+        setAccount(EMPTY_ACCOUNT);
+        return null;
       }
+      return current.idToken;
     });
 
     return () => {
       registerAuthTokenProvider(null);
     };
-  }, [isAuthenticated, getIdTokenClaims, getAccessTokenSilently]);
+  }, [session]);
 
-  // Synchronize Auth0 session with verified D1 profile (/api/profile) in the background (non-blocking)
+  // Synchronize OIDC session with verified Menfess profile (/api/profile) in the background
   useEffect(() => {
     let cancelled = false;
-
     if (isAuthLoading) return;
 
-    if (!isAuthenticated || !user?.sub) {
+    if (!session || !session.user?.sub) {
       setAccount(EMPTY_ACCOUNT);
       return;
     }
 
-    const fallbackHandle = deriveFallbackHandle(user);
-    const blockedWords = readBlockedWords(user.sub);
-
-    setAccount({
-      isAuthenticated: true,
-      sub: user.sub,
-      username: fallbackHandle,
-      displayName: (user.name || user.nickname || fallbackHandle).slice(0, 64),
-      email: user.email,
-      picture: user.picture,
-      blockedWords,
-    });
+    setAccount(buildAccountFromSession(session));
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 6000);
 
     const syncProfile = async () => {
       try {
-        const claims = await getIdTokenClaims();
-        const rawToken = claims?.__raw;
-        if (!rawToken || cancelled) return;
-
         const res = await fetch('/api/profile', {
           headers: {
             Accept: 'application/json',
-            Authorization: `Bearer ${rawToken}`,
+            Authorization: `Bearer ${session.idToken}`,
           },
           signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (res.status === 401 && !cancelled) {
+            clearActiveVzSession();
+            setSession(null);
+            setAccount(EMPTY_ACCOUNT);
+          }
+          return;
+        }
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) return;
         const data = (await res.json()) as {
@@ -203,6 +221,11 @@ export function useVzSso() {
           };
         };
         if (!cancelled && data.ok && data.profile?.handle) {
+          const updatedSession: VzOidcSession = {
+            ...session,
+            profile: data.profile,
+          };
+          saveActiveVzSession(updatedSession);
           setAccount((prev) => ({
             ...prev,
             isAuthenticated: true,
@@ -214,7 +237,7 @@ export function useVzSso() {
           }));
         }
       } catch {
-        // Offline, timeout, or Vite local dev preview without Worker backend -> keep Auth0 claims
+        // Offline or local Vite preview without backend -> keep verified OIDC claims
       } finally {
         window.clearTimeout(timeoutId);
       }
@@ -227,7 +250,7 @@ export function useVzSso() {
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [isAuthLoading, isAuthenticated, user, getIdTokenClaims]);
+  }, [isAuthLoading, session]);
 
   useEffect(() => {
     try {
@@ -237,50 +260,30 @@ export function useVzSso() {
     }
   }, [anonAlias]);
 
-  const loginWithAuth0 = useCallback(async () => {
-    setCallbackErrorText(null);
-    const cleanReturnTo = stripOAuthParamsFromPath(
-      window.location.pathname + window.location.search
-    );
-    await loginWithRedirect({
-      appState: { returnTo: cleanReturnTo },
-      authorizationParams: {
-        redirect_uri: getCanonicalAuthRedirectUri(),
-      },
-    });
-  }, [loginWithRedirect]);
+  const loginWithVzAccount = useCallback(async () => {
+    setAuthError(null);
+    await startVzOidcLogin({ screenHint: 'login' });
+  }, []);
 
-  const signupWithAuth0 = useCallback(async () => {
-    setCallbackErrorText(null);
-    const cleanReturnTo = stripOAuthParamsFromPath(
-      window.location.pathname + window.location.search
-    );
-    await loginWithRedirect({
-      appState: { returnTo: cleanReturnTo },
-      authorizationParams: {
-        redirect_uri: getCanonicalAuthRedirectUri(),
-        screen_hint: 'signup',
-      },
-    });
-  }, [loginWithRedirect]);
+  const signupWithVzAccount = useCallback(async () => {
+    setAuthError(null);
+    await startVzOidcLogin({ screenHint: 'signup' });
+  }, []);
 
-  const logoutWithAuth0 = useCallback(() => {
+  const logoutWithVzAccount = useCallback(() => {
     registerAuthTokenProvider(null);
-    clearLocalAuth0Cache();
+    logoutVzOidc();
+    setSession(null);
     setAccount(EMPTY_ACCOUNT);
-    setCallbackErrorText(null);
-    void auth0Logout({
-      logoutParams: {
-        returnTo: getCanonicalAuthRedirectUri(),
-      },
-    });
-  }, [auth0Logout]);
+    setAuthError(null);
+  }, []);
 
   const resetLocalAuthSession = useCallback(() => {
     registerAuthTokenProvider(null);
-    clearLocalAuth0Cache();
+    clearActiveVzSession();
+    setSession(null);
     setAccount(EMPTY_ACCOUNT);
-    setCallbackErrorText(null);
+    setAuthError(null);
     window.location.reload();
   }, []);
 
@@ -298,21 +301,10 @@ export function useVzSso() {
       const previousHandle = account.username;
       const nextDisplayName = (rawDisplayName || account.displayName || clean).trim().slice(0, 64);
 
-      let headers = await getAuthHeaders({
+      const headers = await getAuthHeaders({
         'Content-Type': 'application/json',
         Accept: 'application/json',
       });
-      if (!headers.Authorization) {
-        try {
-          const claims = await getIdTokenClaims();
-          if (claims?.__raw) {
-            headers = { ...headers, Authorization: `Bearer ${claims.__raw}` };
-          }
-        } catch {
-          // Will be handled below
-        }
-      }
-
       if (!headers.Authorization) {
         return { ok: false, error: 'AUTH_REQUIRED' };
       }
@@ -337,6 +329,19 @@ export function useVzSso() {
               username: data.profile!.handle,
               displayName: data.profile!.displayName,
             }));
+            const active = sessionRef.current || getActiveVzSession();
+            if (active) {
+              saveActiveVzSession({
+                ...active,
+                profile: {
+                  sub: active.profile?.sub || active.user.sub,
+                  handle: data.profile.handle,
+                  displayName: data.profile.displayName,
+                  picture: active.profile?.picture || active.user.picture,
+                  email: active.profile?.email || active.user.email,
+                },
+              });
+            }
             return {
               ok: true,
               handle: data.profile.handle,
@@ -348,7 +353,7 @@ export function useVzSso() {
           }
         }
       } catch {
-        // Fallback for local Vite preview without Cloudflare Worker backend
+        // Fallback for local Vite preview without backend
       }
 
       setAccount((prev) => ({
@@ -358,7 +363,7 @@ export function useVzSso() {
       }));
       return { ok: true, handle: clean, previousHandle };
     },
-    [account.username, account.displayName, getIdTokenClaims]
+    [account.username, account.displayName]
   );
 
   const addBlockedWord = useCallback((rawWord: string) => {
@@ -394,10 +399,10 @@ export function useVzSso() {
     account,
     anonAlias,
     isAuthLoading,
-    authError: callbackErrorText || (authError ? authError.message : null),
-    loginWithAuth0,
-    signupWithAuth0,
-    logoutWithAuth0,
+    authError,
+    loginWithVzAccount,
+    signupWithVzAccount,
+    logoutWithVzAccount,
     resetLocalAuthSession,
     updateProfileHandle,
     addBlockedWord,

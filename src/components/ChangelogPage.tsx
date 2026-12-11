@@ -178,8 +178,8 @@ export function ChangelogPage({
 
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               {lang === 'id'
-                ? 'Catatan lengkap evolusi sistem VZ Menfess sejak rilis Alpha perdana — mencakup fitur baru, perbaikan kendala produksi, migrasi Cloudflare Workers, hingga penguatan privasi.'
-                : 'Complete chronological log of VZ Menfess since the first Alpha milestone — covering new features, production fixes, Cloudflare Workers migration, and privacy hardening.'}
+                ? 'Catatan lengkap perjalanan pembaruan VZ Menfess sejak rilis Alpha perdana — mencakup fitur baru, perbaikan kendala, integrasi Akun VZ, hingga penguatan privasi.'
+                : 'Complete chronological log of VZ Menfess since the first Alpha milestone — covering new features, fixes, VZ Account integration, and privacy hardening.'}
             </p>
           </div>
 

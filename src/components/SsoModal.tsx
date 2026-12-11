@@ -24,9 +24,9 @@ interface SsoModalProps {
   isLoading: boolean;
   authError: string | null;
   onClose: () => void;
-  onLoginAuth0: () => Promise<void>;
-  onSignupAuth0: () => Promise<void>;
-  onLogoutAuth0: () => void;
+  onLoginVz: () => Promise<void>;
+  onSignupVz: () => Promise<void>;
+  onLogoutVz: () => void;
   onResetSession: () => void;
   onUpdateHandle: (
     handle: string,
@@ -45,9 +45,9 @@ export function SsoModal({
   isLoading,
   authError,
   onClose,
-  onLoginAuth0,
-  onSignupAuth0,
-  onLogoutAuth0,
+  onLoginVz,
+  onSignupVz,
+  onLogoutVz,
   onResetSession,
   onUpdateHandle,
   onHandleRenamed,
@@ -98,39 +98,50 @@ export function SsoModal({
     if (
       lower.includes('failed to fetch') ||
       lower.includes('network') ||
-      lower.includes('cors') ||
-      lower.includes('origin')
+      lower.includes('unreachable')
     ) {
       return lang === 'id'
-        ? 'Pertukaran token dengan accounts.vz.gay ditolak browser/CORS. Pastikan https://menfess.vz.gay sudah ditambahkan di Allowed Web Origins dashboard Auth0, lalu coba lagi.'
-        : 'Token exchange with accounts.vz.gay was blocked by browser/CORS. Ensure https://menfess.vz.gay is added to Allowed Web Origins in Auth0, then try again.';
+        ? 'Koneksi ke accounts.vz.gay sedang terganggu. Periksa jaringan Anda lalu coba masuk kembali.'
+        : 'Unable to reach accounts.vz.gay right now. Check your connection and try signing in again.';
     }
     if (lower.includes('timeout')) {
       return lang === 'id'
-        ? 'Verifikasi sesi accounts.vz.gay melewati batas waktu. Klik "Reset Sesi Lokal" lalu masuk kembali.'
-        : 'Session verification with accounts.vz.gay timed out. Click "Reset Local Session" and sign in again.';
+        ? 'Verifikasi sesi Akun VZ melewati batas waktu. Klik "Reset Sesi Lokal" lalu masuk kembali.'
+        : 'VZ Account session verification timed out. Click "Reset Local Session" and sign in again.';
     }
-    if (lower.includes('invalid state') || lower.includes('transaction')) {
+    if (
+      lower.includes('invalid_state') ||
+      lower.includes('invalid state') ||
+      lower.includes('invalid_nonce') ||
+      lower.includes('callback_incomplete')
+    ) {
       return lang === 'id'
-        ? 'Sesi callback Auth0 kedaluwarsa atau sudah dipakai. Klik "Masuk VZ SSO" untuk memulai sesi baru.'
-        : 'The Auth0 callback state expired or was already used. Click "Sign In with SSO" to start a fresh login.';
+        ? 'Sesi masuk kedaluwarsa atau sudah dipakai. Klik "Masuk Akun VZ" untuk memulai sesi baru.'
+        : 'This sign-in session expired or was already used. Click "Sign In with VZ" to start a fresh login.';
     }
-    return rawMessage;
+    if (lower.includes('access_denied')) {
+      return lang === 'id'
+        ? 'Proses masuk dibatalkan. Anda tetap bisa mengirim menfess dan Q&A tanpa login.'
+        : 'Sign-in was canceled. You can still send menfess and Q&A without an account.';
+    }
+    return lang === 'id'
+      ? 'Tidak dapat menyelesaikan verifikasi Akun VZ saat ini. Coba lagi sesaat lagi.'
+      : 'Could not complete VZ Account verification right now. Please try again shortly.';
   };
 
   const handleLogin = async () => {
     setError('');
     setRedirecting('login');
     try {
-      await onLoginAuth0();
+      await onLoginVz();
     } catch (err) {
       setRedirecting(null);
       setError(
         err instanceof Error
           ? err.message
           : lang === 'id'
-            ? 'Gagal memulai sesi masuk Auth0.'
-            : 'Failed to start Auth0 login session.'
+            ? 'Gagal memulai sesi masuk Akun VZ.'
+            : 'Failed to start VZ Account sign-in.'
       );
     }
   };
@@ -139,15 +150,15 @@ export function SsoModal({
     setError('');
     setRedirecting('signup');
     try {
-      await onSignupAuth0();
+      await onSignupVz();
     } catch (err) {
       setRedirecting(null);
       setError(
         err instanceof Error
           ? err.message
           : lang === 'id'
-            ? 'Gagal membuka pendaftaran Auth0.'
-            : 'Failed to open Auth0 signup.'
+            ? 'Gagal membuka pendaftaran Akun VZ.'
+            : 'Failed to open VZ Account registration.'
       );
     }
   };
@@ -193,8 +204,8 @@ export function SsoModal({
       } else if (code === 'AUTH_REQUIRED') {
         setError(
           lang === 'id'
-            ? 'Sesi token login perlu diperbarui. Silakan keluar lalu masuk kembali melalui VZ SSO.'
-            : 'Your login token needs to be refreshed. Please sign out and sign in again with VZ SSO.'
+            ? 'Sesi masuk Anda perlu diperbarui. Silakan keluar lalu masuk kembali dengan Akun VZ.'
+            : 'Your sign-in session needs to be refreshed. Please sign out and sign in again with your VZ Account.'
         );
       } else if (code === 'RATE_LIMITED') {
         setError(
@@ -205,8 +216,8 @@ export function SsoModal({
       } else {
         setError(
           lang === 'id'
-            ? `Gagal menyimpan perubahan handle (${code}). Coba lagi sesaat lagi.`
-            : `Failed to save handle update (${code}). Please try again shortly.`
+            ? 'Gagal menyimpan perubahan handle. Coba lagi sesaat lagi.'
+            : 'Failed to save handle update. Please try again shortly.'
         );
       }
       return;
@@ -235,7 +246,7 @@ export function SsoModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-xs text-blue-600 dark:text-blue-400">
-              accounts.vz.gay · Auth0 SSO
+              Akun VZ · accounts.vz.gay
             </p>
             <h2 className="mt-1 font-display text-lg font-bold text-slate-900 dark:text-white">
               {t.title}
@@ -260,8 +271,8 @@ export function SsoModal({
             <Loader2 className="w-5 h-5 animate-spin text-blue-600 dark:text-blue-400" />
             <span className="text-xs font-mono">
               {lang === 'id'
-                ? 'Memverifikasi sesi accounts.vz.gay...'
-                : 'Verifying accounts.vz.gay session...'}
+                ? 'Memverifikasi sesi Akun VZ...'
+                : 'Verifying VZ Account session...'}
             </span>
           </div>
         ) : account.isAuthenticated ? (
@@ -387,6 +398,21 @@ export function SsoModal({
               </form>
             )}
 
+            <a
+              href="https://myaccount.vz.gay"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 border border-blue-200 dark:border-blue-500/35 rounded-lg transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>
+                {lang === 'id'
+                  ? 'Kelola Profil Akun VZ di myaccount.vz.gay'
+                  : 'Manage VZ Account Profile at myaccount.vz.gay'}
+              </span>
+              <ArrowUpRight className="w-4 h-4 shrink-0" />
+            </a>
+
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -401,7 +427,7 @@ export function SsoModal({
               <button
                 type="button"
                 onClick={() => {
-                  onLogoutAuth0();
+                  onLogoutVz();
                   onClose();
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors cursor-pointer whitespace-nowrap"
@@ -416,13 +442,13 @@ export function SsoModal({
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0E1117] border border-slate-200 dark:border-[#232732] space-y-1.5">
               <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                 {lang === 'id'
-                  ? 'Autentikasi Terverifikasi Ekosistem VZ'
-                  : 'Verified VZ Ecosystem Authentication'}
+                  ? 'Masuk Terverifikasi dengan Akun VZ'
+                  : 'Verified Sign-In with VZ Account'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 {lang === 'id'
-                  ? 'Masuk dengan akun SSO resmi di accounts.vz.gay untuk mengamankan kotak masuk /@username, brankas link privat, serta kepemilikan custom trigger (!word / word!).'
-                  : 'Sign in with your official accounts.vz.gay SSO account to secure your /@username inbox, private link vault, and custom trigger (!word / word!) ownership.'}
+                  ? 'Masuk dengan Akun VZ di accounts.vz.gay untuk mengamankan kotak masuk /@username, brankas link privat, serta kepemilikan custom trigger (!word / word!).'
+                  : 'Sign in with your official accounts.vz.gay VZ Account to secure your /@username inbox, private link vault, and custom trigger (!word / word!) ownership.'}
               </p>
             </div>
 
@@ -436,8 +462,8 @@ export function SsoModal({
                       : authError
                         ? formatAuthError(authError)
                         : lang === 'id'
-                          ? 'Verifikasi sesi accounts.vz.gay terlalu lama. Pastikan https://menfess.vz.gay terdaftar di Allowed Web Origins Auth0, atau reset sesi lokal lalu masuk lagi.'
-                          : 'Session verification with accounts.vz.gay took too long. Ensure https://menfess.vz.gay is listed in Auth0 Allowed Web Origins, or reset local session and sign in again.'}
+                          ? 'Verifikasi sesi Akun VZ memakan waktu terlalu lama. Reset sesi lokal lalu coba masuk kembali.'
+                          : 'VZ Account session verification took too long. Reset local session and try signing in again.'}
                   </span>
                 </div>
                 <button
@@ -463,7 +489,7 @@ export function SsoModal({
                 ) : (
                   <LogIn className="w-4 h-4" />
                 )}
-                <span>{lang === 'id' ? 'Masuk VZ SSO' : 'Sign In with SSO'}</span>
+                <span>{lang === 'id' ? 'Masuk Akun VZ' : 'Sign In with VZ'}</span>
               </button>
 
               <button

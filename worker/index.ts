@@ -1,9 +1,12 @@
+import * as authTokenApi from '../functions/api/auth-token';
 import * as inboxApi from '../functions/api/inbox';
 import * as menfessApi from '../functions/api/menfess';
 import * as privateLinksApi from '../functions/api/private-links';
 import * as profileApi from '../functions/api/profile';
 import * as roomsApi from '../functions/api/rooms';
 import * as triggersApi from '../functions/api/triggers';
+import * as internalUserSummary from '../functions/internal/user-summary';
+import { getAccountsIssuerUrl } from '../functions/api/_auth';
 import type { CloudflareEnv, PagesContext, PagesFunction } from '../functions/types';
 
 type RouteHandlers = Partial<
@@ -11,6 +14,9 @@ type RouteHandlers = Partial<
 >;
 
 const API_ROUTES: Record<string, RouteHandlers> = {
+  '/api/auth/token': {
+    POST: authTokenApi.onRequestPost,
+  },
   '/api/profile': {
     GET: profileApi.onRequestGet,
     PATCH: profileApi.onRequestPatch,
@@ -102,20 +108,20 @@ function isPwaControlAsset(pathname: string): boolean {
 }
 
 function buildContentSecurityPolicy(env: CloudflareEnv): string {
-  const auth0Domain = (env.AUTH0_DOMAIN || 'accounts.vz.gay').trim().toLowerCase();
+  const accountsOrigin = getAccountsIssuerUrl(env);
   return [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
-    `connect-src 'self' https://${auth0Domain} https://support.vz.gay https://challenges.cloudflare.com`,
-    `frame-src https://${auth0Domain} https://challenges.cloudflare.com`,
+    `connect-src 'self' ${accountsOrigin} https://support.vz.gay https://challenges.cloudflare.com`,
+    `frame-src ${accountsOrigin} https://challenges.cloudflare.com`,
     "worker-src 'self' blob:",
     "child-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    `form-action 'self' https://${auth0Domain}`,
+    `form-action 'self' ${accountsOrigin}`,
     "object-src 'none'",
   ].join('; ');
 }
@@ -193,6 +199,30 @@ function isStaticAssetPath(pathname: string): boolean {
 
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
+    const url = new URL(request.url);
+    const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
+
+    // 0. Internal Read-Only Service Binding RPC for vzdashboard (myaccount.vz.gay)
+    // Mounted before public host check because Service Bindings may use internal virtual hostnames
+    // (e.g. https://internal.vz.gay/internal/v1/user-summary); strictly protected by constant-time X-VZ-Internal-Secret.
+    if (normalizedPath === '/internal/v1/user-summary') {
+      if (request.method.toUpperCase() !== 'GET') {
+        return withSecurityHeaders(
+          jsonError('METHOD_NOT_ALLOWED', 405, { Allow: 'GET' }),
+          env,
+          url
+        );
+      }
+      const context: PagesContext = {
+        request,
+        env,
+        params: {},
+        next: async () => jsonError('NOT_FOUND', 404),
+      };
+      const internalResponse = await internalUserSummary.onRequestGet(context);
+      return withSecurityHeaders(internalResponse, env, url);
+    }
+
     // Strict domain guard: reject direct *.workers.dev / *.pages.dev / unauthorized hosts
     if (!isAllowedHost(request, env)) {
       return new Response('Not Found', {
@@ -203,9 +233,6 @@ export default {
         },
       });
     }
-
-    const url = new URL(request.url);
-    const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
 
     // 1. Dynamic API endpoints (/api/*)
     if (normalizedPath.startsWith('/api/')) {
@@ -253,7 +280,7 @@ export default {
       const method = request.method.toUpperCase();
       const isReadMethod = method === 'GET' || method === 'HEAD';
 
-      // For SPA routes (including /@username, /q/*, /m/*, /c/*, /k/*, /s, /inbox, /rooms/*, /cards, /changelog, /legal/*),
+      // For SPA routes (including /auth/callback, /@username, /q/*, /m/*, /c/*, /k/*, /s, /inbox, /rooms/*, /cards, /changelog, /legal/*),
       // serve /index.html directly so Cloudflare Assets never issues a percent-encoding redirect (/@ -> /%40).
       if (isReadMethod && !isStaticAssetPath(normalizedPath)) {
         const spaRequest = new Request(new URL('/index.html', request.url), {
@@ -262,7 +289,7 @@ export default {
         });
         const spaResponse = await env.ASSETS.fetch(spaRequest);
         return withSecurityHeaders(spaResponse, env, url, {
-          noIndex: isPrivateLinkPath(normalizedPath),
+          noIndex: isPrivateLinkPath(normalizedPath) || normalizedPath === '/auth/callback',
           isHtmlDocument: true,
         });
       }

@@ -128,8 +128,31 @@ export function MenfessTopBar({
             })}
           </nav>
 
-          {/* Zone 3: 1 Primary Action (+ Mobile Menu Button) */}
+          {/* Zone 3: Account Controls + Direct Profile Link to myaccount.vz.gay (+ Mobile Menu) */}
           <div className="flex items-center gap-2 shrink-0">
+            {account.isAuthenticated && (
+              <a
+                href="https://myaccount.vz.gay"
+                target="_blank"
+                rel="noopener noreferrer"
+                title={
+                  lang === 'id'
+                    ? 'Profil Akun VZ di myaccount.vz.gay'
+                    : 'VZ Account Profile at myaccount.vz.gay'
+                }
+                aria-label={
+                  lang === 'id'
+                    ? 'Buka Profil Akun VZ di myaccount.vz.gay'
+                    : 'Open VZ Account Profile at myaccount.vz.gay'
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#141821] hover:bg-slate-100 dark:hover:bg-[#1D222F] border border-slate-200 dark:border-[#252A36] rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="hidden sm:inline">{lang === 'id' ? 'Profil' : 'Profile'}</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              </a>
+            )}
+
             <button
               type="button"
               onClick={onOpenSsoModal}
@@ -347,6 +370,20 @@ export function MenfessTopBar({
                   </span>
                 </button>
               )}
+
+              <a
+                href="https://myaccount.vz.gay"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setDrawerOpen(false)}
+                className="w-full min-h-[44px] py-2.5 px-4 inline-flex items-center justify-center gap-2 text-sm font-semibold text-slate-900 dark:text-white bg-slate-100 dark:bg-[#1A202D] hover:bg-slate-200 dark:hover:bg-[#232A3A] border border-slate-200 dark:border-[#2B3345] rounded-xl transition-colors"
+              >
+                <UserCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span>
+                  {lang === 'id' ? 'Profil Akun VZ (myaccount.vz.gay)' : 'VZ Account Profile (myaccount.vz.gay)'}
+                </span>
+                <ArrowUpRight className="w-4 h-4 shrink-0" />
+              </a>
 
               <a
                 href="https://vz.gay"

@@ -3,8 +3,8 @@ type TokenProvider = () => Promise<string | null>;
 let activeTokenProvider: TokenProvider | null = null;
 
 /**
- * Registers the active Auth0 ID token provider from useVzSso() so client stores
- * can attach cryptographic Authorization: Bearer tokens to Cloudflare Worker API requests.
+ * Registers the active VZ Account OIDC ID token provider from useVzSso() so client stores
+ * can attach cryptographic Authorization: Bearer tokens to API requests.
  */
 export function registerAuthTokenProvider(provider: TokenProvider | null): void {
   activeTokenProvider = provider;
@@ -33,16 +33,16 @@ export async function getAuthHeaders(
 const OAUTH_QUERY_KEYS = ['code', 'state', 'error', 'error_description', 'session_state', 'iss'];
 
 /**
- * Canonical callback & logout URI with trailing slash (e.g. "https://menfess.vz.gay/")
- * matching Auth0 Allowed Callback URLs and Allowed Logout URLs verbatim.
+ * Canonical OIDC callback URI (e.g. "https://menfess.vz.gay/auth/callback")
+ * matching the registered vzmenfess client redirect_uris in accounts.vz.gay.
  */
-export function getCanonicalAuthRedirectUri(): string {
-  if (typeof window === 'undefined') return 'https://menfess.vz.gay/';
-  return new URL('/', window.location.origin).toString();
+export function getCanonicalAuthCallbackUri(): string {
+  if (typeof window === 'undefined') return 'https://menfess.vz.gay/auth/callback';
+  return new URL('/auth/callback', window.location.origin).toString();
 }
 
 /**
- * Strips Auth0 OAuth callback parameters from a relative path so they are never
+ * Strips OAuth callback parameters from a relative path so they are never
  * re-injected into returnTo or left behind to cause redirect loops on reload.
  */
 export function stripOAuthParamsFromPath(rawPath: string): string {
@@ -53,8 +53,9 @@ export function stripOAuthParamsFromPath(rawPath: string): string {
     for (const key of OAUTH_QUERY_KEYS) {
       url.searchParams.delete(key);
     }
+    const pathname = url.pathname === '/auth/callback' ? '/' : url.pathname || '/';
     const qs = url.searchParams.toString();
-    return `${url.pathname || '/'}${qs ? `?${qs}` : ''}`;
+    return `${pathname}${qs ? `?${qs}` : ''}`;
   } catch {
     return '/';
   }
@@ -74,6 +75,10 @@ export function stripOAuthParamsFromCurrentUrl(): void {
         changed = true;
       }
     }
+    if (url.pathname.replace(/\/+$/, '') === '/auth/callback') {
+      url.pathname = '/';
+      changed = true;
+    }
     if (changed) {
       const qs = url.searchParams.toString();
       const next = `${url.pathname || '/'}${qs ? `?${qs}` : ''}${url.hash || ''}`;
@@ -85,9 +90,9 @@ export function stripOAuthParamsFromCurrentUrl(): void {
 }
 
 /**
- * Clears any stale Auth0 SPA SDK transaction or cached token entries from browser storage.
+ * Clears any stale legacy auth transaction or cached token entries from browser storage.
  */
-export function clearLocalAuth0Cache(): void {
+export function clearLegacyAuthCache(): void {
   if (typeof window === 'undefined') return;
   const clearStorage = (storage: Storage) => {
     try {
@@ -115,4 +120,3 @@ export function clearLocalAuth0Cache(): void {
   clearStorage(window.sessionStorage);
   stripOAuthParamsFromCurrentUrl();
 }
-

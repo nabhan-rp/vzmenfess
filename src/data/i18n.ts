@@ -97,14 +97,14 @@ export const UI_COPY = {
     edgeAndSso: {
       sectionTitle: 'Akun Terpadu & Dukungan Mitra',
       sectionSubtitle:
-        'Masuk langsung melalui myaccount.vz.gay tanpa formulir masuk terpisah di portal utama—satu sistem identitas Auth0 untuk seluruh subdomain vz.gay.',
+        'Masuk langsung melalui accounts.vz.gay dan kelola profil di myaccount.vz.gay—satu Akun VZ terpadu untuk seluruh layanan vz.gay.',
       imageAlt: 'Pusat jaringan layanan vz.gay',
       imageCaption: 'Ekosistem Terhubung · Didukung sponsor jajanserver.com',
       cards: [
         {
-          title: 'Autentikasi Tunggal (SSO)',
+          title: 'Akun VZ Terpadu',
           meta: 'accounts.vz.gay',
-          desc: 'Masuk sekali melalui Auth0 SSO untuk mengakses berbagai layanan dan aplikasi di bawah domain *.vz.gay.',
+          desc: 'Masuk sekali dengan Akun VZ untuk mengakses berbagai layanan dan aplikasi di bawah domain *.vz.gay.',
         },
         {
           title: 'Dasbor Akun Pengguna',
@@ -114,7 +114,7 @@ export const UI_COPY = {
         {
           title: 'Privasi & Penyimpanan Ringan',
           meta: 'Prinsip Layanan',
-          desc: 'Layanan seperti mail.vz.gay menyimpan data offline di perangkat Anda, sedangkan files.vz.gay memanfaatkan transfer sementara tanpa simpan server.',
+          desc: 'Layanan seperti mail.vz.gay menyimpan data offline di perangkat Anda, sedangkan files.vz.gay memanfaatkan transfer sementara yang ringkas.',
         },
         {
           title: 'Kepatuhan, Legal & Abuse',
@@ -274,14 +274,14 @@ export const UI_COPY = {
     edgeAndSso: {
       sectionTitle: 'Unified Account & Ecosystem Partners',
       sectionSubtitle:
-        'Sign in directly via myaccount.vz.gay with zero extra modal walls—one unified Auth0 identity connecting every *.vz.gay subdomain.',
+        'Sign in with accounts.vz.gay and manage your profile at myaccount.vz.gay—one unified VZ Account connecting every *.vz.gay service.',
       imageAlt: 'Connected network for vz.gay services',
       imageCaption: 'Connected Ecosystem · Sponsored by jajanserver.com',
       cards: [
         {
-          title: 'Single Sign-On (SSO)',
+          title: 'Unified VZ Account',
           meta: 'accounts.vz.gay',
-          desc: 'Sign in once via Auth0 SSO to access tools and applications across *.vz.gay subdomains.',
+          desc: 'Sign in once with your VZ Account to access tools and applications across *.vz.gay subdomains.',
         },
         {
           title: 'User Account Dashboard',
@@ -291,7 +291,7 @@ export const UI_COPY = {
         {
           title: 'Privacy & Lightweight Design',
           meta: 'Service Principles',
-          desc: 'Tools like mail.vz.gay keep email offline on your device, while files.vz.gay handles ephemeral transfers without server storage.',
+          desc: 'Tools like mail.vz.gay keep email offline on your device, while files.vz.gay handles ephemeral transfers with minimal footprint.',
         },
         {
           title: 'Compliance, Legal & Abuse',
